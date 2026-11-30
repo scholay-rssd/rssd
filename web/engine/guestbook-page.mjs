@@ -49,7 +49,7 @@ export async function attachGuestbook({target,site,manifest}){
  // Every site serves this same template and its messages load by script, so
  // search engines saw ten near-identical pages with no canonical. Keep it out
  // of the index (links still followed) and give each copy its own title.
- html=html.replace(/<title>[^<]*<\/title>/,()=>`<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><meta name="robots" content="noindex,follow">`);
+ html=html.replace(/<title>[^<]*<\/title>/,()=>`<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><meta name="robots" content="noindex,follow"><link rel="canonical" href="${esc(site.origin+GUESTBOOK_ROUTE)}">`);
  html=addLanguageNavigation(html,{site,route:'/guestbook/',englishHome:Object.hasOwn(manifest.hashes,'en/index.html')});
  html=html.replace('<header>','<header class="guestbook-header">');
  let style=await readFile(new URL('../guestbook/style.css',import.meta.url),'utf8');
