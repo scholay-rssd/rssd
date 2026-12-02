@@ -5,7 +5,7 @@ import contract from '../contracts/writing-defaults-v1.cjs';
 const source={repository:'scholay-rssd/rssd',commit:'a'.repeat(40),files:[{path:'contracts/writing-defaults.mjs',sha256:'b'.repeat(64)}]};
 export const fixtureCatalog=()=>buildWritingDefaultsCatalog({source});
 test('the canonical catalog covers every active column without enabling four retired columns',()=>{
- const c=fixtureCatalog();assert.equal(c.workspaces.length,11);assert.equal(c.workspaces.reduce((n,w)=>n+w.sections.length,0),42);
+ const c=fixtureCatalog();assert.equal(c.workspaces.length,11);assert.equal(c.workspaces.reduce((n,w)=>n+w.sections.length,0),44);
  for(const w of c.workspaces)for(const s of w.sections){const d=resolveWritingDefaults(c,w.workspaceId,s.id);assert.equal(d.mode,s.mode);assert.equal(d.images.minimum,d.familyId==='animal'?3:1);assert.equal(d.delivery.captions,true);assert.equal(d.skills.length,3);assert.equal(d.references.length,1);assert.ok(d.requiredElements.length>=3);}
  assert.throws(()=>resolveWritingDefaults(c,'academic','resources'),/没有启用/);
  assert.throws(()=>resolveWritingDefaults(c,'academic'),/没有启用/);

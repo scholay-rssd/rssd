@@ -8,11 +8,11 @@ import {buildSiteRelease} from '../scripts/site-pages.mjs';
 import {writableSectionsForSite} from '../contracts/site-sections.mjs';
 import {buildWritingDefaultsCatalog, resolveWritingDefaults} from '../contracts/writing-defaults.mjs';
 
-test('Scholay Help publishes both sections under its own origin and supplies a writing brief for each', async t => {
+test('Scholay Help publishes all four sections under its own origin and supplies a writing brief for each', async t => {
   const site = validateSite(profiles.find(profile => profile.id === 'scholay-help'));
   assert.equal(site.origin, 'https://help.scholay.com');
   const sections = writableSectionsForSite(site);
-  assert.deepEqual(sections.map(({id}) => id), ['tutorials', 'demos']);
+  assert.deepEqual(sections.map(({id}) => id), ['tutorials', 'demos', 'methods', 'updates']);
   assert.equal(site.themeId, 'docs');
   const source = {repository:'scholay-rssd/rssd', commit:'a'.repeat(40), files:[{path:'contracts/writing-defaults.mjs', sha256:'b'.repeat(64)}]};
   const rules = buildWritingDefaultsCatalog({source});
@@ -26,7 +26,7 @@ test('Scholay Help publishes both sections under its own origin and supplies a w
   const target = await mkdtemp(join(tmpdir(), 'scholay-help-site-'));
   t.after(() => rm(target, {recursive:true, force:true}));
   const manifest = await buildSiteRelease({site, source:process.cwd(), target, job:{id:'help-test', snapshot, snapshot_hash:'fixture'}});
-  assert.equal(manifest.counts.records, 2);
+  assert.equal(manifest.counts.records, 4);
   const page = path => readFile(join(target, path, 'index.html'), 'utf8');
   const home = await page('');
   assert.ok(home.includes('Scholay 帮助中心'));
