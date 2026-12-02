@@ -8,9 +8,9 @@ import {profiles} from '../scripts/site-config.mjs';
 import {buildSiteRelease} from '../web/engine/render-site.mjs';
 import {BLOG_SITES,blogPreset} from '../web/themes/journal/blog-presets.mjs';
 
-test('nine presets cover the sites; engine homepages keep published bodies, routes and a small CSS budget',async t=>{
+test('registered presets cover the sites; engine homepages keep published bodies, routes and a small CSS budget',async t=>{
   assert.equal(BLOG_SITES['scholay-today'],undefined);
-  assert.equal(Object.keys(BLOG_SITES).length,9);
+  assert.equal(Object.keys(BLOG_SITES).length,10);
   const root=await mkdtemp(join(tmpdir(),'blog-themes-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   for(const profile of profiles.filter(s=>!s.legacy&&!['personal','piggytuck'].includes(s.id))){

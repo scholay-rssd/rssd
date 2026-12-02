@@ -11,7 +11,9 @@ import {buildSiteRelease} from '../web/engine/render-site.mjs';
 test('analytics is site-specific and does not run in previews or private forms',()=>{
   const projects=new Set();
   for(const site of profiles){
-    const script=clarityScript(site);projects.add(script.match(/data-site-analytics="([^"]+)"/)[1]);
+    const script=clarityScript(site);
+    if(site.id==='scholay-help'){assert.equal(script,'');continue;}
+    projects.add(script.match(/data-site-analytics="([^"]+)"/)[1]);
     for(const location of [{origin:'http://127.0.0.1:4290',pathname:'/'},{origin:site.origin,pathname:'/manage/'},{origin:site.origin,pathname:'/guestbook/'}]){
       vm.runInNewContext(script.replace(/^<script[^>]*>|<\/script>$/g,''),{location,window:{},document:new Proxy({},{get(){throw Error('Preview must not load analytics');}})});
     }

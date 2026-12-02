@@ -2,6 +2,10 @@
 import {requirePublishSection} from './site-sections.mjs';
 export const COLUMN_POLICY_VERSION='2026-11-04';
 export const COLUMN_RULES={
+  "scholay-help": {
+    "tutorials": "围绕一个已经提供的 Scholay 功能，写清入口、使用条件、操作步骤以及读者怎样判断操作成功。",
+    "demos": "用一份可公开复现的示例材料演示一个研究任务。交代输入、操作、输出和结果的核对方式；使用编排的示例会话时，图注写明界面演示。"
+  },
   "scholay-today": {
     "calendar": "一篇一个具有年度惯例价值的事项；区分惯例和当年安排，不把一次性截止日期推算为每年固定日期。",
     "history": "一篇一个真实历史事件，讲清日期、人物、过程和学术意义，不拼接历史事件合集。",
