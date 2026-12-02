@@ -48,6 +48,7 @@ test('a site-owned pack wraps the normal release, its two locales and archives w
   for (const route of ['', 'archive/tutorials', 'news/first', 'en', 'en/news/independent']) {
     const html = await page(route);
     assert.match(html, /data-design="pack"/);
+    assert.equal(html.match(/<script data-site-analytics\b/g)?.length, 1);
     assert.match(html, /class="site-language-control"/);
     assert.match(html, /href="\/presentation\/theme.css\?v=/);
     assert.equal(html.match(/<h1[\s>]/g)?.length, 1);

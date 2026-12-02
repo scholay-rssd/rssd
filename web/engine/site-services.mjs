@@ -1,14 +1,54 @@
 import analytics from '../../sites/analytics.json' with {type:'json'};
+import {profiles} from '../../scripts/site-config.mjs';
 
-// Public project IDs and verification files, never authentication credentials.
-// Keep these in every release so rebuilding a site cannot remove ownership.
+// Public identifiers and verification files, never authentication credentials.
 export const verificationFiles={
   'googlec9da0a94ddf2a20d.html':'google-site-verification: googlec9da0a94ddf2a20d.html',
   'BingSiteAuth.xml':'<?xml version="1.0"?>\n<users>\n  <user>DAB1B0176A07FA26EC22A6B9259326F9</user>\n</users>\n'
 };
-export function clarityScript(site){
-  const project=analytics[site.id];if(!project)return '';
-  if(!/^[a-z0-9]+$/.test(project))throw Error('Invalid Clarity project');
-  const origin=JSON.stringify(new URL(site.origin).origin).replace(/</g,'\\u003c');
-  return `<script data-site-analytics="${project}">(function(c,l,a,r,i){if(location.origin!==${origin}||/^\\/(manage|guestbook)(\\/|$)/.test(location.pathname))return;function start(){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};var t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;var y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);}function later(){if(c.requestIdleCallback)c.requestIdleCallback(start,{timeout:4000});else c.setTimeout(start,1);}if(l.readyState==="complete")later();else c.addEventListener("load",later,{once:true});})(window,document,"clarity","script","${project}");</script>`;
+
+const privateRoute = /^\/(?:[a-z]{2}\/)?(?:guestbook|manage|admin|api|export|downloads)(?:\/|$)/i;
+
+// This function is embedded in public HTML. Only its arguments and browser
+// globals are available at runtime. Check the actual origin even for a copy
+// of a fully built release served on a preview host.
+function installSiteAnalytics(origin, clarityProjectId, measurementId, excludedRoutes) {
+  if (location.origin !== origin || excludedRoutes.test(location.pathname) || window.rssdAnalyticsLoaded) return;
+  window.rssdAnalyticsLoaded = true;
+
+  function loadScript(src) {
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = src;
+    document.head.appendChild(script);
+  }
+
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
+  window.gtag('js', new Date());
+  window.gtag('config', measurementId);
+  loadScript('https://www.googletagmanager.com/gtag/js?id=' + measurementId);
+
+  window.clarity = window.clarity || function () {
+    (window.clarity.q = window.clarity.q || []).push(arguments);
+  };
+  window.clarity('set', 'site', location.hostname);
+  const startClarity = () => loadScript('https://www.clarity.ms/tag/' + clarityProjectId);
+  if (window.requestIdleCallback) window.requestIdleCallback(startClarity, {timeout: 4000});
+  else window.setTimeout(startClarity, 0);
+}
+
+export function addSiteAnalytics(html, {site, route}) {
+  if (!route.endsWith('/') || privateRoute.test(route) || !html.includes('</head>') ||
+      /<script\b[^>]*\sdata-site-analytics[\s=>]/i.test(html)) return html;
+  const canonical = profiles.find(profile => profile.id === site.id)?.origin;
+  if (!canonical || site.origin !== canonical) return html;
+  const {clarityProjectId, googleMeasurementId} = analytics;
+  if (typeof clarityProjectId !== 'string' || !/^[a-z0-9]+$/.test(clarityProjectId) ||
+      typeof googleMeasurementId !== 'string' || !/^G-[A-Z0-9]+$/.test(googleMeasurementId)) {
+    throw Error('Invalid site analytics destination');
+  }
+  const args = [canonical, clarityProjectId, googleMeasurementId].map(value => JSON.stringify(value)).join(', ');
+  const script = `<script data-site-analytics>(${installSiteAnalytics})(${args}, ${privateRoute});</script>`;
+  return html.replace('</head>', () => script + '</head>');
 }
