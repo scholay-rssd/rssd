@@ -8,7 +8,7 @@ import {writableSectionsForSite} from './site-sections.mjs';
 import {sectionWorkPolicy} from './work-types.mjs';
 import contract from './writing-defaults-v1.cjs';
 
-export const WRITING_DEFAULTS_VERSION='2026-12-02.1';
+export const WRITING_DEFAULTS_VERSION='2026-12-02.3';
 export const WRITING_DOMAIN_IDS=['scholay-help','academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal'];
 const elements={
  'scholay-help/tutorials':['读者要完成的功能和适用条件','真实入口与可复现的操作步骤','结果的界面表现及核对方式'],
