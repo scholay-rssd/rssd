@@ -10,6 +10,7 @@ import {navigationForSite,fillNavigationSlot} from '../web/engine/site-navigatio
 import {siteBranding} from '../sites/branding/assets.mjs';
 import {addSocialMetadata} from '../web/engine/social-metadata.mjs';
 import {addLanguageNavigation} from '../web/engine/language-navigation.mjs';
+import {addSiteAnalytics} from '../web/engine/site-services.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 export async function buildThemeHome(siteId,output=join(root,'.local/theme-builds')){
  const site=profiles.find(s=>s.id===siteId),theme=site&&themeForSite(site);
@@ -35,6 +36,7 @@ export async function buildThemeHome(siteId,output=join(root,'.local/theme-build
   if(theme.homepage.builder==='static'&&file.endsWith('index.html'))bytes=Buffer.from(addHomepageStructuredData(fillNavigationSlot(bytes.toString('utf8'),site),{site,route:'/'+file.replace(/index\.html$/,'')}));
   if(file.endsWith('index.html'))bytes=Buffer.from(addSocialMetadata(bytes.toString('utf8'),{site,route:'/'+file.replace(/index\.html$/,'')}));
   if(file.endsWith('index.html'))bytes=Buffer.from(addLanguageNavigation(bytes.toString('utf8'),{site,route:'/'+file.replace(/index\.html$/,''),englishHome:theme.id==='personal'||site.languages?.includes('en')}));
+  if(file.endsWith('index.html'))bytes=Buffer.from(addSiteAnalytics(bytes.toString('utf8'),{site,route:'/'+file.replace(/index\.html$/,'')}));
   hashes[file]=byteHash(bytes);await mkdir(join(target,'public',file,'..'),{recursive:true});await writeFile(join(target,'public',file),bytes);
  }
  hashes['site-language.css']=byteHash(await readFile(new URL('../web/engine/site-language.css',import.meta.url)));await copyFile(new URL('../web/engine/site-language.css',import.meta.url),join(target,'public/site-language.css'));

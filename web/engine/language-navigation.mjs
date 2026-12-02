@@ -2,6 +2,7 @@ import {readFile,writeFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {digest} from '../../admin/model.mjs';
 import {byteHash} from './theme-homepage.mjs';
+import {addSiteAnalytics} from './site-services.mjs';
 
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const stylesheet='<link rel="stylesheet" href="/site-language.css">';
@@ -63,7 +64,8 @@ export async function finalizeLanguageNavigation({target,site,manifest}){
   // exact bytes validated by copyThemeHomepage's artifact manifest.
   if(manifest.homepage&&Object.hasOwn(manifest.byteHashes||{},file))continue;
   const before=await readFile(join(target,file),'utf8'),route='/'+file.replace(/index\.html$/,'');
-  const after=addLanguageNavigation(before,{site,route,englishHome,pairs});
+  const localized=addLanguageNavigation(before,{site,route,englishHome,pairs});
+  const after=addSiteAnalytics(localized,{site,route});
   if(after===before)continue;
   await writeFile(join(target,file),after);manifest.hashes[file]=digest(after);
   if(Object.hasOwn(manifest.byteHashes||{},file))manifest.byteHashes[file]=byteHash(after);
