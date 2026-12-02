@@ -124,7 +124,7 @@ function renderPage(raw, route, {site, pack, feed, editions, names}) {
   } else if (route === home) {
     const body = english ? group({name:siteName,route:home}, editions) :
       sections.map(s => group(s, feed.records.filter(r => s.members.includes(r.section)), 6)).join('');
-    layout = fill(pack.templates.hub, {...hero, title:esc(siteName), lead:esc(english ? names.slogan : site.description), content:body});
+    layout = fill(pack.templates.hub, {...hero, eyebrow:'', title:esc(siteName), lead:esc(english ? names.slogan : site.description), content:body});
   } else {
     const listing = find(main, hasClass('content-feed'));
     const heading = title?.parentNode;
