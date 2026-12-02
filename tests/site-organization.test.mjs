@@ -14,7 +14,7 @@ const note=(id,category)=>({id,title:'测试文章 '+id,summary:'隔离测试摘
 const job=snapshot=>({id:'organization-test',snapshot,snapshot_hash:'unchanged'});
 async function fixture(t){const root=await mkdtemp(join(tmpdir(),'today-organization-'));t.after(()=>rm(root,{recursive:true,force:true}));await cp('sites',join(root,'sites'),{recursive:true});await mkdir(join(root,'web/themes'),{recursive:true});await cp('web/themes/content.css',join(root,'web/themes/content.css'));return root;}
 
-test('ten site sections match confirmed scope without changing the five legacy publication slots',async()=>{
+test('registered site sections match confirmed scope without changing the five legacy publication slots',async()=>{
  for(const [i,site]of profiles.entries()){const o=await loadOrganization(process.cwd(),site.id);assert.deepEqual(o.sections.filter(s=>!s.legacy).map(s=>s.name),site.publicColumns);assert.equal(site.columns.length,5);}
  assert.equal(archiveSections.length,7);
  const pets=await loadOrganization(process.cwd(),'pets');assert.deepEqual(pets.sections.map(s=>s.name),['宠物资讯','每日一猫','每日一狗','异宠大全']);

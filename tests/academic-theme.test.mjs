@@ -8,8 +8,8 @@ import {packageWebEngine} from '../scripts/package-web-engine.mjs';
 const year={id:'year-one',title:'学术会议',category:'学术会议',tags:[],start:'2026-12-30',end:'2027-01-02',dateBasis:'官网日期',summary:'原有摘要',body:'原有正文',sourceName:'主办方',sourceUrl:'https://example.org/event',provenance:'已核验官网'};
 const history={id:'history-one',title:'历史记录',dateKey:'02-29',year:2000,domain:'计算史',eventType:'论文发表',importance:'A',factSummary:'事实',historicalSignificance:'意义',sources:[{label:'论文',url:'https://example.org/paper'}]};
 const resource={title:'开放工具',date:'2026-09-30',category:'文献与写作',summary:'简介',value:'原有价值',url:'https://example.org/project',status:'公开收录'};
-test('all ten profiles select Themes and old academic configuration retains its renderer',()=>{
- assert.deepEqual(profiles.map(site=>themeForSite(site).id),['academic','docs','portfolio','personal','encyclopedia','journal','journal','journal','journal','journal']);
+test('all registered profiles select Themes and old academic configuration retains its renderer',()=>{
+ assert.deepEqual(profiles.map(site=>themeForSite(site).id),['academic','docs','portfolio','personal','encyclopedia','journal','journal','journal','journal','journal','docs']);
  const {themeId,...old}=DEFAULT_SITE;assert.equal(themeForSite(old).id,'academic');
  assert.equal(themeForSite({...DEFAULT_SITE,legacy:false}).id,'academic');
  // Without a themeId only the declared legacy flag selects a Theme, never the site name.

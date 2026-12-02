@@ -38,5 +38,7 @@
   "study/courses": "resource",
   "study/models": "progress",
   "study/offers": "time-sensitive",
-  "study/certificates": "time-sensitive"
+  "study/certificates": "time-sensitive",
+  "scholay-help/tutorials": "procedure",
+  "scholay-help/demos": "procedure"
 }

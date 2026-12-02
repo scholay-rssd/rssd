@@ -3,6 +3,10 @@ import {sectionWorkPolicy} from './work-types.mjs';
 // A section may also say which work types it takes and whether its long articles get a card page
 // (`workTypes`, `articleCards`; see work-types.mjs). Without them it takes long articles only.
 export const SITE_SECTIONS={
+  "scholay-help": [
+    {"id":"tutorials","name":"功能教程","defaultMode":"documentation","articleCards":true},
+    {"id":"demos","name":"任务演示","defaultMode":"documentation","workTypes":["article","note"]}
+  ],
   "scholay-today": [
     {
       "id": "calendar",

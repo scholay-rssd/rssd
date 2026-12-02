@@ -8,9 +8,11 @@ import {writableSectionsForSite} from './site-sections.mjs';
 import {sectionWorkPolicy} from './work-types.mjs';
 import contract from './writing-defaults-v1.cjs';
 
-export const WRITING_DEFAULTS_VERSION='2026-11-22.1';
-export const WRITING_DOMAIN_IDS=['academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal'];
+export const WRITING_DEFAULTS_VERSION='2026-12-02.1';
+export const WRITING_DOMAIN_IDS=['scholay-help','academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal'];
 const elements={
+ 'scholay-help/tutorials':['读者要完成的功能和适用条件','真实入口与可复现的操作步骤','结果的界面表现及核对方式'],
+ 'scholay-help/demos':['示例材料的来源、内容和任务目标','从输入到输出的关键操作和界面演示','结果读法与用原材料复核的办法'],
  'academic/calendar':['一项年度惯例事项及依据','惯例与当年日期的区别','适用人群和官方行动入口'],
  'academic/history':['一项真实历史事件及日期依据','人物、过程和原始材料','学术意义'],
  'academic/briefings':['至少两件独立的已读话题','逐项事实与意义','编辑组织及共同问题'],
@@ -55,7 +57,12 @@ const elements={
 const families=JSON.parse(readFileSync(new URL('./writing-column-families.json',import.meta.url)));
 export const WRITING_RULE_SKILL_IDS=['rssd-writing-base','rssd-writing-note',...new Set(Object.values(families).map(id=>'rssd-writing-'+id)),...WRITING_DOMAIN_IDS.map(id=>'rssd-domain-'+id)];
 export const WRITING_RULE_PATHS=[...WRITING_RULE_SKILL_IDS.map(id=>'contracts/writing-skills/'+id+'/SKILL.md'),'contracts/writing-skills/rssd-writing-base/references/images.md'];
-function skill(id){const content=readFileSync(new URL('./writing-skills/'+id+'/SKILL.md',import.meta.url),'utf8');return {id,name:id,version:WRITING_DEFAULTS_VERSION,contentHash:contract.textHash(content),content};}
+// Keep unchanged skill revisions stable when the catalog gains a workspace.
+const skillVersions={'rssd-domain-scholay-help':'2026-12-02.1'};
+function skill(id){
+ const content=readFileSync(new URL('./writing-skills/'+id+'/SKILL.md',import.meta.url),'utf8');
+ return {id,name:id,version:skillVersions[id]??'2026-11-22.1',contentHash:contract.textHash(content),content};
+}
 export function buildWritingDefaultsCatalog({source}){
  const profiles=JSON.parse(readFileSync(new URL('../sites/profiles.json',import.meta.url)));
  const skills=WRITING_RULE_SKILL_IDS.map(skill),path='rssd-writing-base/references/images.md',content=readFileSync(new URL('./writing-skills/'+path,import.meta.url),'utf8');

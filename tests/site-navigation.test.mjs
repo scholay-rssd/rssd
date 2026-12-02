@@ -26,7 +26,7 @@ test('every site shows its sections, then exactly 全部文章 · 留言板 · �
   const sections=nav.filter(n=>n.group==='section'),entrances=nav.filter(n=>n.group==='entrance');
   assert.equal(sections.length+entrances.length,nav.length,site.id+' has an ungrouped entry');
   assert.deepEqual(nav.map(n=>n.group),[...sections.map(()=>'section'),...entrances.map(()=>'entrance')],site.id+' mixes groups');
-  assert.deepEqual(entrances.map(n=>n.label),['全部文章','留言板','关于'],site.id);
+  assert.deepEqual(entrances.map(n=>n.label),site.id==='scholay-help'?['全部文章','关于']:['全部文章','留言板','关于'],site.id);
   assert(!nav.some(n=>['home','showcase','graph','gallery','roadmap'].includes(n.view)),site.id+' keeps a retired entry');
   assert.equal(nav.filter(n=>n.view==='feed').length,1,site.id);
  }

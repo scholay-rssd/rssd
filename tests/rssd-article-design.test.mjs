@@ -10,7 +10,7 @@ test('all authored category palettes keep reading text legible in both modes',()
   for(const [mode,palette] of [['light',t],['dark',t.dark]])for(const key of ['ink','muted','accent'])assert.ok(contrast(palette[key],palette.paper)>=4.5,`${siteId}/${sectionId} ${mode} ${key}: ${contrast(palette[key],palette.paper)}`);
   assert.ok(t.imageRadius>=0);assert.ok(t.titleFamily);assert.ok(t.header);
  }
- assert.equal(count,89);assert.equal(identities.size,10);
+ assert.equal(count,95);assert.equal(identities.size,10);
 });
 test('portable article uses its authored light palette and never carries page navigation',()=>{
  const t=exportTemplate({siteId:'xsiching',sectionId:'classics',format:'wechat'});
