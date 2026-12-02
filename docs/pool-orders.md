@@ -22,7 +22,7 @@
 
 | Obsidian 属性 | pool-add 字段 | 怎么填 |
 | --- | --- | --- |
-| `title` | `title` | 一句话：只表达一个意思，用自然的短语或完整问句，保留辨认主题所需的名称。不用两段式，冒号换成逗号或破折号也算（写作协议 `contracts/article-writing-policy.mjs`）。历史单子不在标题里写日期，日期写在记录字段。Center 按标题的主题查重（`contracts/topic-repeat.mjs`），同栏目已有作品或未完成的单子用了同一主题，就会被拒。成文时可以改标题，但首选单子上的标题 |
+| `title` | `title` | 一句话：只表达一个意思，用自然的短语或完整问句，保留辨认主题所需的名称。不用两段式，冒号换成逗号或破折号也算。标题围绕一个术语、概念或功能来写（新手误解、简短解释或常见用法），示例数据、人数、学科和数据集名称留给正文（写作协议 `contracts/article-writing-policy.mjs`）。历史单子不在标题里写日期，日期写在记录字段。Center 按标题的主题查重（`contracts/topic-repeat.mjs`），同栏目已有作品或未完成的单子用了同一主题，就会被拒。成文时可以改标题，但首选单子上的标题 |
 | `priority` | `priority` | 整数，越大越先被认领；Obsidian 里取 -100 到 100 |
 | `type` | `workType` | `article` 或 `note`；留空用栏目默认。只能选栏目接受的类型 |
 | `topic-key` | `topicKey` | 可选。换个说法也算同一题时，用同一个键防重 |

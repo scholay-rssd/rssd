@@ -78,7 +78,7 @@ rssd 里几乎每个环节都有智能体参与：下单、认领、写作、翻
 | 公开图注不标"AI 生成" | `images.md:7`、`scholay-source-images/SKILL.md:28`、`scholay-rhino-illustration/SKILL.md:23`、`article-writing-policy.mjs` | 内容一致，但有四份；改的时候要四处一起改 |
 | 中文写作用哪个技能 | 模板 `AGENTS.md` 写"中文写作：scholay-seo-writing"；装过写作默认值后，顶部又多了"统一写作入口"（`site-writing`）；模板里另有没列出的 `rssd-writing` | 一个工作区里有两三个"写作入口"，靠 `AGENTS.md` 里"新协议优先"一句话来消解 |
 | alt 长度 | `contracts/notebook-output.mjs:7`（目标 28–45、范围 20–60 个码点）、`rssd-writing-base` | 一致；输出格式里那份是唯一会被检查的，其余可以改成引用 |
-| 标题一句话、不用两段式 | `article-writing-policy.mjs`；[pool-orders.md](./pool-orders.md) 第二节引用它 | 做法是对的：文档讲为什么，规则只在协议里 |
+| 标题一句话、不用两段式、写概念不写示例 | `article-writing-policy.mjs`；[pool-orders.md](./pool-orders.md) 第二节引用它 | 做法是对的：文档讲为什么，规则只在协议里 |
 | 文章样式与分享 | `docs/article-sharing.md` 和 `docs/browser-export-templates.md` | 两个文件逐字节相同 |
 
 ## 四、工作区入口
