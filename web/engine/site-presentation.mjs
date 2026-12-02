@@ -1,0 +1,170 @@
+import {lstat, mkdir, readFile, writeFile} from 'node:fs/promises';
+import {dirname, join} from 'node:path';
+import {parse, parseFragment, serialize, serializeOuter} from 'parse5';
+import {digest} from '../../admin/model.mjs';
+import {escapeHtml as esc} from '../modules/shared.mjs';
+import {feedPageSize} from './content-feed.mjs';
+import {byteHash} from './theme-homepage.mjs';
+
+const templates = ['header', 'footer', 'hub', 'article', 'group', 'card'];
+const attr = (node, name) => node?.attrs?.find(item => item.name === name)?.value;
+const is = tag => node => node.tagName === tag;
+const hasClass = name => node => attr(node, 'class')?.split(/\s+/).includes(name);
+const withId = id => node => attr(node, 'id') === id;
+const text = node => node?.value ?? (node?.childNodes || []).map(text).join('');
+const outer = node => node ? serializeOuter(node) : '';
+function *descendants(node) {
+  for (const child of node?.childNodes || []) {
+    yield child;
+    yield *descendants(child);
+  }
+}
+function find(node, predicate) {
+  for (const child of descendants(node)) if (predicate(child)) return child;
+}
+function replace(node, markup = '') {
+  const siblings = node.parentNode.childNodes;
+  siblings.splice(siblings.indexOf(node), 1, ...parseFragment(markup).childNodes);
+}
+const link = (url, label) => `<a href="${esc(url)}">${esc(label)}</a>`;
+function fill(template, values) {
+  return template.replace(/\{\{([a-z][a-zA-Z]*)\}\}/g, (_, name) => {
+    if (!Object.hasOwn(values, name)) throw Error('Unknown presentation slot: ' + name);
+    return values[name];
+  });
+}
+
+async function installPack(source, target, manifest) {
+  const root = join(source, 'sites/presentations', manifest.siteId);
+  let stat;
+  try { stat = await lstat(root); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  if (!stat.isDirectory()) throw Error('Invalid presentation directory');
+  const file = join(root, 'presentation.json');
+  if (!(await lstat(file)).isFile()) throw Error('Invalid presentation manifest');
+  const raw = await readFile(file), pack = JSON.parse(raw);
+  if (pack.version !== 1 || pack.siteId !== manifest.siteId || !/^[a-f\d]{40}$/.test(pack.revision)
+      || templates.some(name => typeof pack.templates?.[name] !== 'string' || !pack.templates[name])
+      || !pack.assets?.[pack.stylesheet] || !pack.stylesheet.endsWith('.css')
+      || !pack.assets?.[pack.favicon] || !/\.(svg|png|ico)$/.test(pack.favicon)) {
+    throw Error('Invalid site presentation pack');
+  }
+  const assetRoot = join(root, 'assets');
+  if (!(await lstat(assetRoot)).isDirectory()) throw Error('Invalid presentation assets directory');
+  for (const [name, hash] of Object.entries(pack.assets)) {
+    const parts = name.split('/');
+    if (parts.some(p => !/^[a-z\d][a-z\d._-]*$/i.test(p)) || !/\.(css|svg|png|ico|webp|woff2)$/i.test(name)) throw Error('Invalid presentation asset path');
+    let path = assetRoot;
+    for (const [i, part] of parts.entries()) {
+      path = join(path, part);
+      const stat = await lstat(path);
+      if (!(i === parts.length - 1 ? stat.isFile() : stat.isDirectory())) throw Error('Invalid presentation asset');
+    }
+    const bytes = await readFile(path);
+    if (byteHash(bytes) !== hash) throw Error('Presentation asset checksum mismatch: ' + name);
+    const output = 'presentation/' + name;
+    await mkdir(dirname(join(target, output)), {recursive:true});
+    await writeFile(join(target, output), bytes);
+    manifest.byteHashes[output] = hash;
+  }
+  manifest.presentation = {version:1, revision:pack.revision, sha256:byteHash(raw)};
+  return pack;
+}
+
+function resourceGroup(pack, section, items, english, limit) {
+  const cards = items.slice(0, limit).map(item => fill(pack.card, {
+    url:esc(item.route), title:esc(item.title), summary:esc(item.summary), category:esc(item.category || section.name), date:esc(item.dateLabel || item.date),
+  })).join('');
+  const countLabel = english ? (items.length === 1 ? 'article' : 'articles') : '篇';
+  return fill(pack.group, {sectionUrl:esc(section.route), sectionName:esc(section.name), count:items.length, countLabel,
+    cards:cards || `<p class="presentation-empty">${english ? 'No articles yet.' : '暂无公开文章。'}</p>`});
+}
+
+function renderPage(raw, route, {site, pack, feed, editions, names}) {
+  const page = parse(raw), body = find(page, is('body'));
+  if (attr(body, 'data-site') !== site.id) return raw;
+  const header = body.childNodes.find(is('header')), main = body.childNodes.find(is('main')), footer = body.childNodes.find(is('footer'));
+  if (!header || !main || !footer) return raw;
+  const head = find(page, is('head')), english = route.startsWith('/en/'), home = english ? '/en/' : '/';
+  const siteName = english ? names.name : site.name;
+  const sections = feed.sections.filter(s => !s.legacy);
+  const navigation = english ? [{route:home,name:siteName},{route:'/',name:'中文'}] : sections;
+  const sectionName = s => english ? names.sections?.[s.id] || s.name : s.name;
+  const navLinks = navigation.map(s => `<a class="presentation-nav-link" href="${esc(s.route)}"${route === s.route ? ' aria-current="page"' : ''}>${esc(s.name)}</a>`).join('');
+  const shared = {siteName:esc(siteName), homeUrl:home};
+  replace(header, fill(pack.templates.header, {...shared, navigation:navLinks, language:outer(find(header, hasClass('site-language-control')))}));
+  const footerLinks = link(english ? '/en/content-feed.xml' : '/content-feed.xml', 'RSS') + outer(find(footer, hasClass('site-family')));
+  replace(footer, fill(pack.templates.footer, {...shared, footerLinks}));
+  const title = find(main, is('h1'));
+  const description = attr(find(head, n => n.tagName === 'meta' && attr(n, 'name') === 'description'), 'content') || '';
+  const group = (s, items, limit = items.length) => resourceGroup(pack.templates, s, items, english, limit);
+  const record = english ? editions.find(r => r.route === route) : feed.records.find(r => r.route === route);
+  const article = find(main, hasClass('rssd-article'));
+  const original = record?.sourceUrl ? feed.records.find(r => site.origin + r.route === record.sourceUrl) : record;
+  const section = feed.sections.find(s => s.id === original?.section);
+  const hero = {eyebrow:esc(section ? sectionName(section) : siteName), title:esc(text(title) || siteName), lead:esc(description)};
+  let layout;
+  if (article) {
+    const articleHeading = find(article, hasClass('rssd-article-heading'));
+    if (articleHeading) replace(articleHeading);
+    const crumbs = [link(home, siteName)];
+    if (section && !english) crumbs.push(link(section.route, section.name));
+    const entries = Array.from(descendants(article)).filter(n => /^h[23]$/.test(n.tagName) && attr(n, 'id'));
+    const tocLabel = english ? 'On this page' : '本文目录';
+    const toc = entries.length ? `<nav class="presentation-toc" aria-label="${tocLabel}">${entries.map(n => link('#' + attr(n, 'id'), text(n))).join('')}</nav>` : '';
+    article.tagName = article.nodeName = 'div';
+    layout = fill(pack.templates.article, {...hero, lead:esc(record?.summary || ''), content:outer(article), toc, tocLabel,
+      breadcrumbs:crumbs.join(' <span aria-hidden="true">/</span> '), meta:esc(record?.dateLabel || record?.date || '')});
+  } else if (route === home) {
+    const body = english ? group({name:siteName,route:home}, editions) :
+      sections.map(s => group(s, feed.records.filter(r => s.members.includes(r.section)), 6)).join('');
+    layout = fill(pack.templates.hub, {...hero, title:esc(siteName), lead:esc(english ? names.slogan : site.description), content:body});
+  } else {
+    const listing = find(main, hasClass('content-feed'));
+    const heading = title?.parentNode;
+    if (listing && heading?.tagName === 'header') {
+      const lead = heading.childNodes.filter(is('p')).at(-1);
+      if (lead) hero.lead = esc(text(lead));
+      replace(heading);
+      const selected = feed.sections.find(s => s.id === attr(listing, 'data-feed-section'));
+      const items = selected ? feed.records.filter(r => selected.members.includes(r.section)) : feed.records;
+      const start = (Number(route.match(/\/page\/(\d+)\/$/)?.[1] || 1) - 1) * feedPageSize;
+      const entries = find(listing, withId('feed-entries'));
+      if (entries) entries.childNodes = parseFragment(group(selected || {route:'/archive/', name:'全部内容'}, items.slice(start, start + feedPageSize))).childNodes;
+    } else if (title) {
+      replace(title);
+    }
+    layout = fill(pack.templates.hub, {...hero, content:serialize(main)});
+  }
+  replace(main, layout);
+
+  for (const node of [...head.childNodes]) {
+    const href = attr(node, 'href') || '', rel = attr(node, 'rel') || '';
+    if (node.tagName === 'link' && (/^(?:shortcut icon|icon|apple-touch-icon)$/.test(rel) || ['/site-theme.css','/organization/style.css'].includes(href) || /^\/export\/[^/]+\/article\.css$/.test(href))) replace(node);
+    if (node.tagName === 'style' && text(node).startsWith(':root{--accent:')) replace(node);
+    if (node.tagName === 'meta' && ['theme-color','color-scheme'].includes(attr(node, 'name'))) replace(node);
+  }
+  const asset = name => '/presentation/' + name + '?v=' + pack.assets[name].slice(0, 12);
+  head.childNodes.push(...parseFragment(`<link rel="icon" href="${esc(asset(pack.favicon))}"><link rel="stylesheet" href="${esc(asset(pack.stylesheet))}">`).childNodes);
+  return serialize(page);
+}
+
+export async function attachSitePresentation({site, source, target, manifest, languagePack}) {
+  if (site.id !== 'scholay-help') return manifest;
+  const pack = await installPack(source, target, manifest);
+  if (!pack) return manifest;
+  const read = async name => JSON.parse(await readFile(join(target, name), 'utf8'));
+  const feed = await read('content-feed-index.json');
+  const editions = Object.hasOwn(manifest.hashes, 'language-editions.json') ? (await read('language-editions.json')).editions : [];
+  const names = languagePack?.locales?.en || {name:site.name, slogan:site.slogan};
+  const files = Object.keys(manifest.hashes).filter(f => /(?:^|\/)index\.html$/.test(f) && !f.startsWith('export/'));
+  for (const file of files) {
+    const path = join(target, file), raw = await readFile(path, 'utf8');
+    const after = renderPage(raw, '/' + file.slice(0, -'index.html'.length), {site, pack, feed, editions, names});
+    if (after === raw) continue;
+    await writeFile(path, after);
+    manifest.hashes[file] = digest(after);
+    if (Object.hasOwn(manifest.byteHashes, file)) manifest.byteHashes[file] = byteHash(after);
+  }
+  await writeFile(join(target, 'release.json'), JSON.stringify(manifest));
+  return manifest;
+}
