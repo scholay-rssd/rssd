@@ -5,7 +5,9 @@ import {sectionWorkPolicy} from './work-types.mjs';
 export const SITE_SECTIONS={
   "scholay-help": [
     {"id":"tutorials","name":"功能教程","defaultMode":"documentation","articleCards":true},
-    {"id":"demos","name":"任务演示","defaultMode":"documentation","workTypes":["article","note"]}
+    {"id":"demos","name":"任务演示","defaultMode":"documentation","workTypes":["article","note"]},
+    {"id":"methods","name":"方法图解","defaultMode":"documentation","workTypes":["article","note"]},
+    {"id":"updates","name":"产品动态","defaultMode":"documentation","articleCards":true}
   ],
   "scholay-today": [
     {
