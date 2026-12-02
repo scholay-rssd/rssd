@@ -64,6 +64,12 @@ test('a site-owned pack wraps the normal release, its two locales and archives w
   assert.match(article, /class="rssd-share"/);
   assert.match(article, /https:\/\/help.scholay.com\/news\/first\//);
   assert.match(listing, /id="feed-search-form"/);
+  const nav = html => html.match(/<nav>(.*?)<\/nav>/)[1];
+  assert.match(nav(home), /href="\/archive\/" data-group="entrance">全部文章<\/a>/);
+  assert.match(nav(home), /href="\/about\/" data-group="entrance">关于<\/a>/);
+  assert.match(nav(listing), /href="\/archive\/tutorials\/" data-group="section" aria-current="page">功能教程/);
+  assert.doesNotMatch(nav(listing), /href="\/archive\/"[^>]*aria-current/);
+  assert.doesNotMatch(nav(await page('en')), /全部文章/);
   assert.match(listing, /class="resource-card" href="\/news\/first\/"/);
   assert.match(await page('en'), /English guide/);
   assert.doesNotMatch(await page('en'), /校验 &lt;标题&gt;/);

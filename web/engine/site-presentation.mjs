@@ -5,6 +5,8 @@ import {digest} from '../../admin/model.mjs';
 import {escapeHtml as esc} from '../modules/shared.mjs';
 import {feedPageSize} from './content-feed.mjs';
 import {byteHash} from './theme-homepage.mjs';
+import {navigationForSite} from './site-navigation.mjs';
+import {navigationMatchLength} from '../../contracts/site-navigation.mjs';
 
 const templates = ['header', 'footer', 'hub', 'article', 'group', 'card'];
 const attr = (node, name) => node?.attrs?.find(item => item.name === name)?.value;
@@ -87,9 +89,14 @@ function renderPage(raw, route, {site, pack, feed, editions, names}) {
   const head = find(page, is('head')), english = route.startsWith('/en/'), home = english ? '/en/' : '/';
   const siteName = english ? names.name : site.name;
   const sections = feed.sections.filter(s => !s.legacy);
-  const navigation = english ? [{route:home,name:siteName},{route:'/',name:'中文'}] : sections;
+  // Chinese pages use the site's configured navigation, so the fixed entrances
+  // (all articles, about) appear beside the sections as on every other site.
+  const configured = english ? [] : navigationForSite(site);
+  const best = Math.max(0, ...configured.map(item => navigationMatchLength(item, route)));
+  const navigation = english ? [{route:home,name:siteName},{route:'/',name:'中文'}] :
+    configured.map(item => ({route:item.href, name:item.label, group:item.group, current:best > 0 && navigationMatchLength(item, route) === best}));
   const sectionName = s => english ? names.sections?.[s.id] || s.name : s.name;
-  const navLinks = navigation.map(s => `<a class="presentation-nav-link" href="${esc(s.route)}"${route === s.route ? ' aria-current="page"' : ''}>${esc(s.name)}</a>`).join('');
+  const navLinks = navigation.map(s => `<a class="presentation-nav-link" href="${esc(s.route)}"${s.group ? ` data-group="${esc(s.group)}"` : ''}${(s.current ?? route === s.route) ? ' aria-current="page"' : ''}>${esc(s.name)}</a>`).join('');
   const shared = {siteName:esc(siteName), homeUrl:home};
   replace(header, fill(pack.templates.header, {...shared, navigation:navLinks, language:outer(find(header, hasClass('site-language-control')))}));
   const footerLinks = link(english ? '/en/content-feed.xml' : '/content-feed.xml', 'RSS') + outer(find(footer, hasClass('site-family')));
