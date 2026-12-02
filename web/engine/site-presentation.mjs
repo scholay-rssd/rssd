@@ -111,9 +111,16 @@ function renderPage(raw, route, {site, pack, feed, editions, names}) {
     const entries = Array.from(descendants(article)).filter(n => /^h[23]$/.test(n.tagName) && attr(n, 'id'));
     const tocLabel = english ? 'On this page' : '本文目录';
     const toc = entries.length ? `<nav class="presentation-toc" aria-label="${tocLabel}">${entries.map(n => link('#' + attr(n, 'id'), text(n))).join('')}</nav>` : '';
-    article.tagName = article.nodeName = 'div';
-    layout = fill(pack.templates.article, {...hero, lead:esc(record?.summary || ''), content:outer(article), toc, tocLabel,
+    layout = fill(pack.templates.article, {...hero, lead:esc(record?.summary || ''), content:serialize(article), toc, tocLabel,
       breadcrumbs:crumbs.join(' <span aria-hidden="true">/</span> '), meta:esc(record?.dateLabel || record?.date || '')});
+    // Retain the article identity, language state and gallery hooks on the
+    // component's semantic article even though its heading moved into the hero.
+    const fragment = parseFragment(layout), shellArticle = find(fragment, is('article'));
+    if (!shellArticle) throw Error('Presentation has no article slot');
+    const classes = [attr(shellArticle, 'class'), attr(article, 'class')].filter(Boolean).join(' ');
+    shellArticle.attrs = [...shellArticle.attrs.filter(a => a.name !== 'class'), {name:'class', value:classes},
+      ...article.attrs.filter(a => a.name.startsWith('data-'))];
+    layout = serialize(fragment);
   } else if (route === home) {
     const body = english ? group({name:siteName,route:home}, editions) :
       sections.map(s => group(s, feed.records.filter(r => s.members.includes(r.section)), 6)).join('');

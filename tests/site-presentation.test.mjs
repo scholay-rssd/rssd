@@ -59,6 +59,7 @@ test('a site-owned pack wraps the normal release, its two locales and archives w
   assert.match(article, /href="#核对"/);
   assert.match(article, /<h2 id="核对">核对<\/h2>/);
   assert.match(article, /正文第一行。/);
+  assert.match(article, /<article class="rssd-article" data-article-template=/);
   assert.match(article, /class="rssd-share"/);
   assert.match(article, /https:\/\/help.scholay.com\/news\/first\//);
   assert.match(listing, /id="feed-search-form"/);
