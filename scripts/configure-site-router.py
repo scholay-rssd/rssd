@@ -52,6 +52,8 @@ for route in ['journal','calendar','gallery','roadmap','display','works','projec
  content+=f'location ^~ /{route}/ {{ root {base}/web/current; index index.html; try_files $uri $uri/ =404; add_header Cache-Control "no-cache"; }}\n'
 for file in ['site-theme.css','site-calendar.js','site-content.json','published-content.json','site-logo.png','site-logo.webp','site-logo.jpg','site-logo.svg','sitemap-content.xml','content-feed.xml','release.json']:
  content+=f'location = /{file} {{ root {base}/web/current; try_files $uri =404; add_header Cache-Control "no-cache"; }}\n'
+# Articles moved to another site keep their 301s when these routes are rewritten (configure-moved-redirects.py).
+content+=f'include /etc/nginx/snippets/scholay-moved-{site_id}*.conf;\n'
 snippet=f'/etc/nginx/snippets/scholay-site-{site_id}.conf'
 if pathlib.Path(snippet).exists(): shutil.copy2(snippet,backup/pathlib.Path(snippet).name)
 pathlib.Path(snippet).write_text(content)

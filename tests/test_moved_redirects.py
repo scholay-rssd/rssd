@@ -1,0 +1,97 @@
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+spec = importlib.util.spec_from_file_location("moved", Path(__file__).parents[1] / "scripts/configure-moved-redirects.py")
+moved = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(moved)
+
+GOOD = {"version": 1, "siteId": "metho", "redirects": [
+    {"from": "/news/1a0845cf52336b3fca63284a08f5587b/", "to": "https://help.scholay.com/news/moved-1a0845cf52336b3fca63284a08f5587b/"},
+    {"from": "/en/news/1a0845cf52336b3fca63284a08f5587b/", "to": "https://help.scholay.com/en/news/moved-1a0845cf52336b3fca63284a08f5587b/"},
+]}
+
+
+def fixture(root, config, site_snippet="location ^~ /news/ { root /opt/x; }\n"):
+    etc, snippets = root / "etc", root / "snippets"
+    (etc / "metho").mkdir(parents=True)
+    snippets.mkdir()
+    (etc / "metho/site.json").write_text(json.dumps({"origin": "https://metho.scholay.com"}))
+    (etc / "metho/moved-redirects.json").write_text(json.dumps(config))
+    if site_snippet is not None:
+        (snippets / "scholay-site-metho.conf").write_text(site_snippet)
+    return etc, snippets
+
+
+class MovedRedirectsTest(unittest.TestCase):
+    def test_valid_list_renders_exact_redirects_for_each_url_form(self):
+        text = moved.render("metho", moved.validate(GOOD, "metho", "metho.scholay.com"))
+        target = "https://help.scholay.com/news/moved-1a0845cf52336b3fca63284a08f5587b/"
+        for path in ("/news/1a0845cf52336b3fca63284a08f5587b/", "/news/1a0845cf52336b3fca63284a08f5587b",
+                     "/news/1a0845cf52336b3fca63284a08f5587b/index.html"):
+            self.assertIn("location = " + path + " { return 301 " + target + "; }", text)
+        self.assertEqual(text.count("return 301"), 6)
+
+    def test_unsafe_or_ambiguous_entries_are_refused(self):
+        bad_entries = [
+            {"from": "/news/x y/", "to": "https://help.scholay.com/news/abc/"},
+            {"from": "/about/", "to": "https://help.scholay.com/news/abc/"},
+            {"from": "/news/abc/", "to": "http://help.scholay.com/news/abc/"},
+            {"from": "/news/abc/", "to": "https://help.scholay.com/news/abc/;return 200"},
+            {"from": "/news/abc/", "to": "https://help.scholay.com/news/abc/?a=1"},
+            {"from": "/news/abc/", "to": "https://metho.scholay.com/news/def/"},
+            {"from": "/news/abc/", "to": "https://help.scholay.com/news/abc/", "note": "x"},
+        ]
+        for entry in bad_entries:
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                moved.validate({"version": 1, "siteId": "metho", "redirects": [entry]}, "metho", "metho.scholay.com")
+        twice = {"version": 1, "siteId": "metho", "redirects": [GOOD["redirects"][0]] * 2}
+        with self.assertRaises(ValueError):
+            moved.validate(twice, "metho", "metho.scholay.com")
+        with self.assertRaises(ValueError):
+            moved.validate({**GOOD, "siteId": "enter"}, "metho", "metho.scholay.com")
+
+    def test_install_includes_the_snippet_once_and_reloads(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            etc, snippets = fixture(root, GOOD)
+            calls = []
+            run = lambda cmd, **kw: calls.append(cmd)
+            for _ in range(2):
+                result = moved.install("metho", etc=etc, snippets=snippets, backups=root / "backups", run=run)
+            self.assertEqual(result["redirects"], 2)
+            site = (snippets / "scholay-site-metho.conf").read_text()
+            self.assertEqual(site.count("include " + str(snippets / "scholay-moved-metho.conf") + ";"), 1)
+            self.assertIn("return 301", (snippets / "scholay-moved-metho.conf").read_text())
+            self.assertEqual(calls.count(["systemctl", "reload", "nginx"]), 2)
+
+    def test_router_glob_include_is_not_duplicated(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            etc, snippets = fixture(root, GOOD, "include " + str(root / "snippets/scholay-moved-metho*.conf") + ";\n")
+            moved.install("metho", etc=etc, snippets=snippets, backups=root / "backups", run=lambda *a, **k: None)
+            self.assertNotIn("scholay-moved-metho.conf;", (snippets / "scholay-site-metho.conf").read_text())
+
+    def test_failed_nginx_test_restores_both_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            etc, snippets = fixture(root, GOOD)
+            before = (snippets / "scholay-site-metho.conf").read_text()
+            def fail(cmd, **kw):
+                if cmd[:2] == ["nginx", "-t"]:
+                    raise subprocess.CalledProcessError(1, cmd)
+            with self.assertRaises(subprocess.CalledProcessError):
+                moved.install("metho", etc=etc, snippets=snippets, backups=root / "backups", run=fail)
+            self.assertEqual((snippets / "scholay-site-metho.conf").read_text(), before)
+            self.assertFalse((snippets / "scholay-moved-metho.conf").exists())
+
+    def test_router_keeps_the_moved_include(self):
+        router = (Path(__file__).parents[1] / "scripts/configure-site-router.py").read_text()
+        self.assertIn("include /etc/nginx/snippets/scholay-moved-{site_id}*.conf;", router)
+
+
+if __name__ == "__main__":
+    unittest.main()
