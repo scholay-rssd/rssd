@@ -129,3 +129,26 @@ test('a child that exits before ACP handshake keeps stderr and exitCode without 
  assert.doesNotMatch(error.message,/super-secret/);
  assert.doesNotMatch(error.message,/授权|额度/);
 });
+
+test('an agent with a required session mode is switched into it before the prompt, or not used at all',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'rssd-acp-mode-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+ const script=join(directory,'mode.cjs');
+ await writeFile(script,`
+ const {createInterface}=require('node:readline');const offer=process.argv[2]==='offer';let mode='default';
+ const send=x=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...x})+'\\n');
+ createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);
+ if(m.method==='initialize')send({id:m.id,result:{protocolVersion:1}});
+ if(m.method==='session/new')send({id:m.id,result:{sessionId:'s',modes:{currentModeId:'default',availableModes:offer?[{id:'default'},{id:'ask'}]:[{id:'default'}]}}});
+ if(m.method==='session/set_mode'){mode=m.params.modeId;send({id:m.id,result:{}});}
+ if(m.method==='session/prompt'){if(mode!=='ask')throw Error('prompted outside ask mode');
+  const value={notebook:{version:2,kind:'article',title:'Fixture',skills:[],fields:{},sources:[],blocks:[{id:'body',type:'paragraph',state:'ready',text:'Read-only body',sourceIds:[]}]},metadata:{}};
+  send({method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify(value)}}}});
+  send({id:m.id,result:{stopReason:'end_turn'}});}
+ });
+ `);
+ const run=offer=>produceCenterEdition({directory,agentId:'grok',locale:'en',claim:{title:'Synthetic',payload:{brief:'',policy:{}}},writingPolicy:{version:'v',instructions:'i'}},{registry:{launch:async()=>({command:process.execPath,args:[script,offer?'offer':'none'],env:{},agent:{id:'grok',name:'Grok Build',sessionMode:'ask'}})},skillSnapshot:fakeSkillSnapshot,timeoutMs:10000});
+ assert.match((await run(true)).bodyMarkdown,/Read-only body/);
+ await assert.rejects(run(false),/不提供只读会话模式 ask/);
+ const grok=(await new AgentRegistry(join(directory,'agents.json')).definitions()).find(a=>a.id==='grok');
+ assert.deepEqual([grok.args,grok.sessionMode],[['agent','stdio'],'ask']);
+});

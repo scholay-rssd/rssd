@@ -116,6 +116,7 @@ export async function runCenterAssistant(params,home,{registry=new AgentRegistry
    });
    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
    const launch=await registry.launch(params.agentId),env=agentEnvironment(launch.env);
+   if(launch.agent?.sessionMode)throw Error(launch.agent.name+' 只用于中心写作的只读模式，不能在这里使用');
    for(const key of ['RSSD_CENTER_TOKEN','SCHOLAY_TODAY_TOKEN','SCHOLAY_TODAY_TOKEN_FILE'])delete env[key];
    child=spawnAgent(launch.command,launch.args,{cwd:ctx.directory,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
    child.on('error',()=>fail(Error('无法启动本机智能体，请检查安装和授权')));

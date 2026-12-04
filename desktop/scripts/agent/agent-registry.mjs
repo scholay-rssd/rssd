@@ -13,6 +13,9 @@ export const AGENTS = [
  {id:'codex',name:'Codex',command:'codex',adapter:'@agentclientprotocol/codex-acp',docs:'https://developers.openai.com/codex/cli/',loginArgs:['login','--device-auth'],authHosts:['openai.com','chatgpt.com']},
  {id:'claude',name:'Claude Code',command:'claude',adapter:'@agentclientprotocol/claude-agent-acp',docs:'https://code.claude.com/docs/en/setup',loginCommand:'claude auth login',authNote:'沿用本机 Claude Code 配置；第三方产品的订阅授权受厂商限制，亦可配置官方 API。'},
  {id:'hermes',name:'Hermes',command:'hermes',args:['acp'],docs:'https://hermes-agent.nousresearch.com/docs/user-guide/features/acp/',loginCommand:'hermes setup'},
+ // Grok Build runs shell commands without asking the ACP client for permission, so it is only launched
+ // in its read-only Ask mode, where it has no tool that executes or writes.
+ {id:'grok',name:'Grok Build',command:'grok',args:['agent','stdio'],sessionMode:'ask',docs:'https://docs.grok.com/build/cli/headless-scripting',loginCommand:'grok login'},
  {id:'gemini',name:'Gemini CLI',command:'gemini',args:['--acp'],docs:'https://geminicli.com/docs/get-started/authentication/',loginCommand:'gemini'},
  {id:'copilot',name:'GitHub Copilot',command:'copilot',args:['--acp','--stdio'],docs:'https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-getting-started',loginCommand:'copilot login'},
  {id:'opencode',name:'OpenCode',command:'opencode',args:['acp'],docs:'https://opencode.ai/docs/acp/',loginCommand:'opencode auth login'},
