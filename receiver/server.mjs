@@ -78,12 +78,20 @@ export async function createReceiver({config,build=buildAndActivate}) {
     // A failed batch is built again one request at a time, so only the request at fault fails.
     for(const item of job.batch){try{entry.store.finish(item.id,await run(entry.store.buildingJob(item.id)));}catch(error){entry.store.fail(item.id,error.message);}}
   }
-  let running=false;
-  async function tick(){
-    if(running)return;running=true;
+  // Replicas run apart from builds, so one site's long build does not hold up
+  // the guestbook and community copies of the other sites in the same process.
+  let mirroring=false;
+  async function mirrorTick(){
+    if(mirroring)return;mirroring=true;
     try{
       await Promise.all([...sites.values()].filter(entry=>entry.guestbook).map(entry=>entry.guestbook.tick().catch(error=>console.error('Guestbook replica:',entry.site.id,error.message))));
       await Promise.all([...sites.values()].filter(entry=>entry.community).map(entry=>entry.community.tick().catch(error=>console.error('Community replica:',entry.site.id,error.message))));
+    }finally{mirroring=false;}
+  }
+  let running=false;
+  async function buildTick(){
+    if(running)return;running=true;
+    try{
       await withFileLock(join(home,'build.lock'),async()=>{
       // One build for the whole host at a time. A failed site does not prevent
       // the next site's turn; no ten long-lived render workers are required.
@@ -106,14 +114,19 @@ export async function createReceiver({config,build=buildAndActivate}) {
       }
     },{timeout:100});}finally{running=false;}
   }
+  async function tick(){await mirrorTick();await buildTick();}
   app.addHook('onClose',async()=>{for(const entry of sites.values())entry.store.close();});
-  return {app,tick,sites};
+  return {app,tick,mirrorTick,buildTick,sites};
+}
+// Runs step every interval until stop() returns true; errors are logged, not fatal.
+async function loop(step,label,stop,interval=3000){
+  while(!stop()){await step().catch(e=>console.error(label,e.message));if(!stop())await new Promise(r=>setTimeout(r,interval));}
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   if(!process.env.RSSD_RECEIVER_CONFIG)throw Error('RSSD_RECEIVER_CONFIG is required');
   const config=JSON.parse(await readFile(process.env.RSSD_RECEIVER_CONFIG,'utf8')),receiver=await createReceiver({config});
   await receiver.app.listen({host:'127.0.0.1',port:config.port||4190});
   let stopping=false;for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{stopping=true;});
-  while(!stopping){await receiver.tick().catch(e=>console.error('Receiver:',e.message));if(!stopping)await new Promise(r=>setTimeout(r,3000));}
+  await Promise.all([loop(receiver.mirrorTick,'Receiver replicas:',()=>stopping),loop(receiver.buildTick,'Receiver:',()=>stopping)]);
   await receiver.app.close();
 }
