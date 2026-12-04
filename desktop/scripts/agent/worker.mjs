@@ -152,6 +152,7 @@ async function connect({fresh=false,restore}={}){
   try{
     if(!child){
       const launch=await registry.launch(agentId);
+      if(launch.agent?.sessionMode)throw Error(launch.agent.name+' 只用于中心写作的只读模式，不能在这里使用');
       child=spawn(launch.command,launch.args,{cwd:root,env:agentEnvironment({...launch.env,NO_COLOR:'1'}),windowsHide:true,stdio:['pipe','pipe','pipe']});
       const current=child;
       createInterface({input:child.stdout,crlfDelay:Infinity}).on('line',line=>{if(child!==current||line.length>8000000)return;try{void inbound(JSON.parse(line));}catch{}});
