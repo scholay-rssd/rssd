@@ -23,6 +23,10 @@ test('flat JSON and the legacy envelope retain identical notebook content; malfo
  assert.deepEqual(parseCenterResult(JSON.stringify(legacy)),legacy);
  assert.throws(()=>parseCenterResult(JSON.stringify({notebook:n})+',"summary":"outside"}'),/完整的文章 JSON/);
  assert.throws(()=>parseCenterResult(JSON.stringify(flat)+'\n'+JSON.stringify(flat)),/完整的文章 JSON/);
+ assert.deepEqual(parseCenterResult(JSON.stringify(flat)+'}'),normalized);
+ assert.deepEqual(parseCenterResult(JSON.stringify(flat)+'\n}\n}'),normalized);
+ assert.throws(()=>parseCenterResult(JSON.stringify(flat)+'}}}'),/完整的文章 JSON/);
+ assert.throws(()=>parseCenterResult(JSON.stringify(flat)+'} done'),/完整的文章 JSON/);
 });
 test('only the new baseline requests flat output; legacy and image-plan contracts retain their formats',()=>{
  const b=baseline(),context=rules.compose(b,{bodyLength}),skills={skills:b.skills,snapshotHash:'c'.repeat(64),defaults:context};

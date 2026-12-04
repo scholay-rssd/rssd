@@ -36,6 +36,18 @@ export function formatAcpProcessExit({phase,exitCode,signal,stdoutBytes=0,stderr
   if(detail)parts.push('stderr='+detail.slice(0,800));
   return parts.join('; ');
 }
+// Agents sometimes close the object once too often. Drop at most two stray closing braces at the very
+// end; any other trailing text, or a second object, still fails.
+function parseWithStrayBraces(clean){
+  try{return JSON.parse(clean);}catch(error){
+    let rest=clean;
+    for(let i=0;i<2&&/\}\s*$/.test(rest);i++){
+      rest=rest.replace(/\}\s*$/,'');
+      try{return JSON.parse(rest);}catch{}
+    }
+    throw error;
+  }
+}
 export function parseCenterResult(text){
   // Some ACP agents send progress and diagnostics as message chunks before
   // the final JSON. Retain the full stream on disk and accept only one complete
@@ -48,7 +60,7 @@ export function parseCenterResult(text){
     if(preface.includes('}')||/```/.test(fenced?preface.replace(/```(?:json)?\s*$/i,''):preface))throw Error('Unexpected preface');
     let clean=raw.slice(start).trim();
     if(fenced){if(!/```\s*$/.test(clean))throw Error('Unclosed fence');clean=clean.replace(/\s*```\s*$/,'');}
-    result=JSON.parse(clean);
+    result=parseWithStrayBraces(clean);
   }catch{throw Error('智能体没有返回完整的文章 JSON；输出已保留，可修正后提交');}
   return normalizeNotebookResult(result);
 }
