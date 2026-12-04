@@ -175,6 +175,19 @@ and their original packets, request keys and generation evidence continue throug
 the existing recovery flow. The feedback command does not invoke a model, submit
 an article or add publication authority.
 
+Within that flow, a Center producer checks each model output against the claim's
+frozen delivery rules (`writing-skills.json`) before it records generation
+evidence. When `--resume` finds a locale output kept without evidence, it checks
+that output again against the same verified snapshot (same demand and
+generation, intact `snapshotHash`). If the output breaks those rules, the
+producer had refused it and it was never submitted: the bytes are kept as
+`<locale>.agent-output.rejected-<hash>.txt` with a
+`<locale>.rejected-output-<hash>.json` record of the issues, an
+`output_rejected` event is reported, and the same generation writes that
+locale again. Earlier accepted locales, their signatures and the refusal to
+`release` a demand with accepted work are unchanged. Any other output without
+evidence still stops without a rerun.
+
 Baseline text, local adjustments, source hashes and task snapshots remain private
 run evidence. Runtime-generated signatures record the baseline reference; models
 must not invent those signatures. Center-bound new publications reject a wrong
