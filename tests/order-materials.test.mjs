@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {deflateSync} from 'node:zlib';
 import {parseMountSpec,parseBriefMounts} from '../desktop/scripts/agent/resources/mount-spec.mjs';
 import {renderShotNames,RENDER_SITE_RULES,browserProfileDir,browserLogin,renderPublicPage,assistantStopped} from '../desktop/scripts/agent/resources/web.mjs';
-import {orderMounts,prepareOrderMaterials} from '../scripts/rssd-order-materials.mjs';
+import {orderMounts,prepareOrderMaterials,checkMaterialsWorkspace,scholayMaterial} from '../scripts/rssd-order-materials.mjs';
 import {buildWritingDefaultsCatalog,resolveWritingDefaults} from '../contracts/writing-defaults.mjs';
 import {centerWritingPrompt,codexReasoningEffort,writerModelMatches,writerModelRequest} from '../desktop/scripts/agent/center-producer.mjs';
 
@@ -19,7 +19,7 @@ function png(seed){
 }
 const URL_SLEEP='https://www.scholay.com/journal/20872/sleep';
 const brief=`---\nmount: web:${URL_SLEEP},render=true,shots=top|全部指标\n---\n用 SLEEP 讲清期刊指标怎么读。`;
-const claim={id:'demand-scholay-1',workspaceId:'metho',sectionId:'methods',title:'选刊时怎样读期刊指标',payload:{brief}};
+const claim={id:'demand-scholay-1',workspaceId:'scholay-help',sectionId:'demos',title:'选刊时怎样读期刊指标',payload:{brief}};
 const fakeRender=calls=>async(url,{shots,profile,ask,attach,model})=>{calls.push({url,shots,profile,ask,attach,model});return {url,title:'SLEEP - Scholay',signedIn:Boolean(profile),...(ask?{asked:{question:ask,model:model||null,files:(attach||[]).map(f=>({name:f.split('/').pop(),bytes:10,sha256:'e'.repeat(64)})),answeredInMs:1000,conversationUrl:url+'/c1'}}:{}),text:'影响因子 7.0\n学科排名 24/296',truncated:false,rendered:true,viewport:{width:1440,height:900},dismissed:['关闭会员领取提示'],hidden:['[data-rhino-trigger]'],capturedAt:'2026-11-16T08:00:00.000Z',contentHash:'d'.repeat(64),images:shots.map((anchor,i)=>({anchor,bytes:png(i+1),sha256:String(i).repeat(64),capturedAt:'2026-11-16T08:00:01.000Z',url}))};};
 
 test('web lines take render and screenshot options after the address',()=>{
@@ -72,7 +72,7 @@ test('rendered screenshots are staged as Center media, frozen and reused on resu
 
 test('the writing prompt carries the materials and drops the connector lines from the brief',()=>{
   const catalog=buildWritingDefaultsCatalog({source:{repository:'scholay-rssd/rssd',commit:'a'.repeat(40),files:[{path:'contracts/fixture.mjs',sha256:'b'.repeat(64)}]}});
-  const baseline=resolveWritingDefaults(catalog,'metho','methods');
+  const baseline=resolveWritingDefaults(catalog,'scholay-help','demos');
   const writingSkills={skills:baseline.skills,snapshotHash:'c'.repeat(64),defaults:{baseline,baselineHash:baseline.hash,adjustment:{origin:'task',instructions:''}}};
   const plain=centerWritingPrompt({claim,locale:'zh-CN',writingPolicy:baseline.writingPolicy,writingSkills});
   assert.ok(plain.includes('mount: web:'));
@@ -163,9 +163,11 @@ test('unescaped quotes inside Chinese prose are repaired only when reading',asyn
 });
 
 test('an interface demonstration is declared as a stage line with a scene name',()=>{
-  assert.deepEqual(parseMountSpec('stage:lung-survival'),{kind:'stage',scene:'lung-survival'});
-  assert.throws(()=>parseMountSpec('stage:../etc'),/场景名/);
-  assert.throws(()=>parseMountSpec('stage:'),/场景名/);
+  const brief=spec=>parseBriefMounts('---\nmount: '+spec+'\n---\n').mounts[0];
+  assert.deepEqual(brief('stage:lung-survival'),{kind:'stage',scene:'lung-survival'});
+  assert.throws(()=>brief('stage:../etc'),/场景名/);
+  assert.throws(()=>brief('stage:'),/场景名/);
+  assert.throws(()=>parseMountSpec('stage:lung-survival'),/未知挂载来源/,'the command line does not accept stage');
   const {mounts}=orderMounts('---\nmount: stage:lung-survival\n---\n写一篇实操。');
   assert.deepEqual(mounts,[{kind:'stage',scene:'lung-survival'}]);
 });
@@ -209,5 +211,22 @@ test('a scene answers the assistant page locally and reads only public configura
     await at('GET','/config/system');await at('GET','/user/models?feature=claw');
     assert.deepEqual(publicCalls,['/config/system','/public/models?feature=claw'],'signed-in reads never go to the backend');
     assert.equal(await at('POST','/user/claw/session/send'),null,'unknown calls are left to the 501 fallback');
+  }finally{rmSync(home,{recursive:true,force:true});}
+});
+
+test('Scholay pages and interface demonstrations are only for the Scholay Help Center',async()=>{
+  assert.equal(scholayMaterial({kind:'web',url:'https://www.scholay.com/claw'}),true);
+  assert.equal(scholayMaterial({kind:'web',url:'https://scholay.com/'}),true);
+  assert.equal(scholayMaterial({kind:'stage',scene:'t-test'}),true);
+  assert.equal(scholayMaterial({kind:'web',url:'https://metho.scholay.com/news/a/'}),false);
+  assert.equal(scholayMaterial({kind:'web',url:'https://www.r-project.org/'}),false);
+  assert.doesNotThrow(()=>checkMaterialsWorkspace([{kind:'stage',scene:'s'}],'scholay-help'));
+  assert.doesNotThrow(()=>checkMaterialsWorkspace([{kind:'web',url:'https://www.r-project.org/'}],'metho'));
+  for(const workspaceId of ['metho','enter'])assert.throws(()=>checkMaterialsWorkspace([{kind:'web',url:'https://www.scholay.com/journal/1'}],workspaceId),/scholay-help/);
+  const home=mkdtempSync(join(tmpdir(),'order-gate-'));
+  try{
+    const calls=[],metho={...claim,id:'demand-metho-1',workspaceId:'metho',sectionId:'methods',payload:{brief:'---\nmount: web:https://www.scholay.com/claw,signedIn=true,shots=top\n---\n演示。'}};
+    await assert.rejects(prepareOrderMaterials({claim:metho,directory:join(home,'task'),home,origin:'https://center.example',render:fakeRender(calls)}),/help\.scholay\.com/);
+    assert.equal(calls.length,0);assert.equal(existsSync(join(home,'task','order-materials.json')),false);
   }finally{rmSync(home,{recursive:true,force:true});}
 });

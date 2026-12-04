@@ -25,8 +25,6 @@ export function parseMountSpec(spec){
   return {kind:'github',repo,ref:params.ref||ref,dirs:splitDirs(params.dirs||params.directories),role:params.role};
  }
  if(kind==='url')return {kind:'web',url:rest,role:'evidence'};
- // stage:<scene> — an interface demonstration staged from the device's scenes folder.
- if(kind==='stage'){const scene=rest.trim();if(!/^[a-z0-9][a-z0-9-]{1,63}$/.test(scene))throw Error('stage 须写场景名（小写字母、数字、连字符）：'+rest);return {kind:'stage',scene};}
  if(kind==='search'||kind==='web'){
   if(rest.startsWith('http')){
    // Options follow the address after commas: render=true, shots=标题一|标题二, signedIn=true, role=evidence.
@@ -78,6 +76,17 @@ export async function loadMountList(items){
  return out;
 }
 
+// stage:<scene> — an interface demonstration staged from the device's scenes
+// folder. Only Center order briefs declare it; it is not a source connector, so
+// --mount on the command line does not accept it.
+function parseBriefMount(spec){
+ const value=String(spec??'').trim();
+ if(!/^stage:/.test(value))return parseMountSpec(value);
+ const scene=value.slice(6).trim();
+ if(!/^[a-z0-9][a-z0-9-]{1,63}$/.test(scene))throw Error('stage 须写场景名（小写字母、数字、连字符）：'+scene);
+ return {kind:'stage',scene};
+}
+
 /** Optional brief frontmatter: mount / allow-network lines between --- fences. */
 export function parseBriefMounts(text){
  const source=String(text??'');
@@ -108,8 +117,8 @@ export function parseBriefMounts(text){
   if(value.startsWith('[')||value.startsWith('{')){
    const parsed=JSON.parse(value);
    const list=Array.isArray(parsed)?parsed:parsed.mounts||[parsed];
-   for(const item of list)mounts.push(typeof item==='string'?parseMountSpec(item):item);
-  }else if(value)mounts.push(parseMountSpec(value));
+   for(const item of list)mounts.push(typeof item==='string'?parseBriefMount(item):item);
+  }else if(value)mounts.push(parseBriefMount(value));
  }
  return {text:source.slice(match[0].length),mounts,allowNetwork};
 }

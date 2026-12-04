@@ -15,6 +15,10 @@
 // `mount: stage:<scene>` is an interface demonstration: a scripted 科研助手
 // conversation from <home>/scenes/<scene>, shown in the live Scholay frontend
 // (see resources/stage.mjs). Its screenshots are labelled as demonstrations.
+//
+// Scholay product pages and interface demonstrations belong to the Scholay Help
+// Center only (owner decision, 2026-12-02): other sites' columns keep their own
+// rules and do not carry Scholay walkthroughs or promotion.
 import {readFile,writeFile,rename,access,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -26,6 +30,16 @@ import {stageMedia} from './rssd-device-media.mjs';
 
 const PAGE_TEXT_LIMIT=8000;
 const mediaKey=(origin,workspaceId,id)=>p.hash([origin,workspaceId,id]);
+
+export const SCHOLAY_MATERIALS_WORKSPACE='scholay-help';
+const SCHOLAY_PRODUCT_HOSTS=new Set(['scholay.com','www.scholay.com']);
+export function scholayMaterial(mount){
+  if(mount.kind==='stage')return true;
+  try{return mount.kind==='web'&&SCHOLAY_PRODUCT_HOSTS.has(new URL(mount.url).hostname.toLowerCase());}catch{return false;}
+}
+export function checkMaterialsWorkspace(mounts,workspaceId){
+  if(workspaceId!==SCHOLAY_MATERIALS_WORKSPACE&&mounts.some(scholayMaterial))throw Error('Scholay 页面截图、科研助手实操和界面演示只用于 Scholay 帮助中心（help.scholay.com）的选题；请把这条选题改投 scholay-help');
+}
 
 export function orderMounts(brief){
   const parsed=parseBriefMounts(String(brief||''));
@@ -57,6 +71,7 @@ async function readReceipt(file){try{return JSON.parse(await readFile(file,'utf8
 export async function prepareOrderMaterials({claim,directory,home,origin,render=renderPublicPage,read=readPublicPage,stage=stageScene}){
   const {brief,mounts}=orderMounts(claim?.payload?.brief);
   if(!mounts.length)return null;
+  checkMaterialsWorkspace(mounts,claim.workspaceId);
   if(!home||!origin)throw Error('本单声明了网页材料，但设备缺少 Center 媒体目录');
   const file=join(directory,'order-materials.json'),mountsHash=p.hash(mounts),mediaDirectory=join(home,'media');
   let receipt=await readReceipt(file);

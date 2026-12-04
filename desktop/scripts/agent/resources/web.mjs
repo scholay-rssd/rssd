@@ -140,7 +140,8 @@ const contextOptions={viewport:RENDER_VIEWPORT,deviceScaleFactor:2,locale:'zh-CN
 export async function browserLogin(url,{home,launchPersistent,browserPath,onReady=()=>{}}={}){
  const href=publicHttpUrl(url);if(!href)throw Error('请输入可公开访问的 http(s) 网址');
  const profile=browserProfileDir(home,href);await mkdir(profile,{recursive:true,mode:0o700});
- const executablePath=browserPath?await browserPath():await (await import('../../note-cards.mjs')).browserPath();
+ // An injected launcher (tests) needs no local browser; look it up only for a real launch.
+ const executablePath=launchPersistent?null:browserPath?await browserPath():await (await import('../../note-cards.mjs')).browserPath();
  const context=launchPersistent?await launchPersistent(profile):await (await playwrightChromium()).launchPersistentContext(profile,{executablePath,headless:false,viewport:null,locale:'zh-CN'});
  const page=context.pages()[0]||await context.newPage();await page.goto(href);
  onReady({profile,url:href});
