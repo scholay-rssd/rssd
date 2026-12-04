@@ -247,6 +247,14 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
     }
     if(!sessionId)throw Error('智能体没有创建有效会话');
     if(writerModel&&!writerModelMatches(writerModel,modelId))throw Error('写作模型不是指定的 '+writerModel+'（会话报告 '+(modelId||'未知')+'），本单未写作');
+    const sessionMode=launch.agent?.sessionMode;
+    if(sessionMode){
+      // An agent that does not route its tools through session/request_permission is only safe in a
+      // restricted mode. Refuse to write when that mode is not offered or cannot be selected.
+      if(!session.modes?.availableModes?.some(mode=>mode.id===sessionMode))throw Error('智能体不提供只读会话模式 '+sessionMode+'，已停止写作');
+      phase='session/set_mode';
+      await request('session/set_mode',{sessionId,modeId:sessionMode});
+    }
     if(expectedModel&&(expectedModel!=='gpt-6.1-terra'||!/^gpt-6\.1-terra(?:\[(?:low|medium|high|xhigh|max|ultra)\])?$/.test(modelId||'')))throw Error('当前智能体会话未确认使用 gpt-6.1-terra，已停止写作');
     // Where the section lets the writer choose its persona, the same session first answers which one, the
     // Center settles it, and only then is that persona's snapshot available to write with.

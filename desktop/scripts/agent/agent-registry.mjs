@@ -16,6 +16,9 @@ export const AGENTS = [
  // Antigravity's CLI. Its own ACP server asks session/request_permission before every edit and command in
  // its default mode, so the producer's read-only policy holds without a restricted mode.
  {id:'agy',name:'Antigravity',command:'agy',args:['acp'],docs:'https://antigravity.google/docs/cli',loginCommand:'agy'},
+ // Grok Build runs shell commands without asking the ACP client for permission, so it is only launched
+ // in its read-only Ask mode, where it has no tool that executes or writes.
+ {id:'grok',name:'Grok Build',command:'grok',args:['agent','stdio'],sessionMode:'ask',docs:'https://docs.grok.com/build/cli/headless-scripting',loginCommand:'grok login'},
  {id:'gemini',name:'Gemini CLI',command:'gemini',args:['--acp'],docs:'https://geminicli.com/docs/get-started/authentication/',loginCommand:'gemini'},
  {id:'copilot',name:'GitHub Copilot',command:'copilot',args:['--acp','--stdio'],docs:'https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-getting-started',loginCommand:'copilot login'},
  {id:'opencode',name:'OpenCode',command:'opencode',args:['acp'],docs:'https://opencode.ai/docs/acp/',loginCommand:'opencode auth login'},
