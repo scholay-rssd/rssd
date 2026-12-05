@@ -8,9 +8,25 @@ import {writableSectionsForSite} from './site-sections.mjs';
 import {sectionWorkPolicy} from './work-types.mjs';
 import contract from './writing-defaults-v1.cjs';
 
-export const WRITING_DEFAULTS_VERSION='2026-12-05.1';
-export const WRITING_DOMAIN_IDS=['scholay-help','academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal'];
+export const WRITING_DEFAULTS_VERSION='2026-12-06.1';
+export const WRITING_DOMAIN_IDS=['scholay-help','academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal','scholay-journal','scholay-mba','mbti','scholay-univ'];
 const elements={
+ 'scholay-journal/journals':['一本真实期刊及其官方主页','学科定位、收录与指标的来源和年份','投稿要求与适合的稿件类型'],
+ 'scholay-journal/submission':['投稿流程中的一个具体环节','依据官方作者指南的步骤','常见问题与可核对的结果'],
+ 'scholay-journal/calls':['真实的征稿启事和发布期刊','主题范围与截稿日期','官方投稿入口与投稿条件'],
+ 'scholay-journal/publishing':['一项真实的出版动态及原始出处','事实经过与官方依据','对投稿者的实际影响'],
+ 'scholay-mba/programs':['一个真实项目及其官方招生页面','学制、方向、认证与学费的当期依据','适合人群与申请入口'],
+ 'scholay-mba/exams':['一项具体的备考或申请任务','依据官方要求的准备步骤','时间节点与可核对的结果'],
+ 'scholay-mba/research':['一篇真实论文或研究议题及原始出处','研究问题、方法与主要发现','对管理实践与研究的意义'],
+ 'scholay-mba/doctoral':['一个具体的读博或学术职业问题','真实项目或机构及官方入口','申请路径、条件与时间安排'],
+ 'mbti/types':['一个类型或认知功能','理论描述及其来源','实证研究的支持程度与局限'],
+ 'mbti/research':['一项真实研究或争议及原始论文','研究设计与主要发现','局限、争议与可靠程度'],
+ 'mbti/academia':['读研或科研中的一个具体场景','不同类型的倾向及依据','可操作的建议与适用边界'],
+ 'mbti/careers':['一个职业选择问题','类型倾向与真实职业信息','其他需要考虑的因素'],
+ 'scholay-univ/graduate-schools':['一所真实高校及其研究生院官网','学位项目与学科设置的官方依据','招生与常用官方入口'],
+ 'scholay-univ/research':['一所高校或一个学科','公开数据或官方资料及其年份','优势、特点与数据局限'],
+ 'scholay-univ/admissions':['一项具体的申请任务','依据院校官方要求的步骤','时间节点、费用与可核对的结果'],
+ 'scholay-univ/degrees':['一项认证或联合培养事项','资格、条件、费用与期限','主管机构的官方入口与依据'],
  'scholay-help/tutorials':['读者要完成的功能和适用条件','真实入口与可复现的操作步骤','结果的界面表现及核对方式'],
  'scholay-help/demos':['示例材料的来源、内容和任务目标','从输入到输出的关键操作和界面演示','结果读法与用原材料复核的办法'],
  'scholay-help/methods':['方法要回答的问题和适用条件','公开数据在 Scholay 科研助手里的关键步骤','结果读法、助手输出的复核与常见误解'],
@@ -60,7 +76,7 @@ const families=JSON.parse(readFileSync(new URL('./writing-column-families.json',
 export const WRITING_RULE_SKILL_IDS=['rssd-writing-base','rssd-writing-note',...new Set(Object.values(families).map(id=>'rssd-writing-'+id)),...WRITING_DOMAIN_IDS.map(id=>'rssd-domain-'+id)];
 export const WRITING_RULE_PATHS=[...WRITING_RULE_SKILL_IDS.map(id=>'contracts/writing-skills/'+id+'/SKILL.md'),'contracts/writing-skills/rssd-writing-base/references/images.md'];
 // Keep unchanged skill revisions stable when the catalog gains a workspace.
-const skillVersions={'rssd-domain-scholay-help':'2026-12-05.1','rssd-writing-scholay-promo':'2026-12-05.1'};
+const skillVersions={'rssd-domain-scholay-journal':'2026-12-06.1','rssd-domain-scholay-mba':'2026-12-06.1','rssd-domain-mbti':'2026-12-06.1','rssd-domain-scholay-univ':'2026-12-06.1','rssd-domain-scholay-help':'2026-12-05.1','rssd-writing-scholay-promo':'2026-12-05.1'};
 function skill(id){
  const content=readFileSync(new URL('./writing-skills/'+id+'/SKILL.md',import.meta.url),'utf8');
  return {id,name:id,version:skillVersions[id]??'2026-11-22.1',contentHash:contract.textHash(content),content};

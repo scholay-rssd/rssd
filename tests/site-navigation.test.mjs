@@ -9,6 +9,8 @@ import {navigationForSite,renderNavigation} from '../web/engine/site-navigation.
 import {createFeedIndex,renderFeed} from '../web/engine/content-feed.mjs';
 import {buildSiteRelease} from '../web/engine/render-site.mjs';
 import {homepagePath} from '../web/engine/theme-homepage.mjs';
+// Sites without a guestbook service.
+const NO_GUESTBOOK=new Set(['scholay-help','scholay-journal','scholay-mba','mbti','scholay-univ']);
 
 test('section counts vary independently of navigation; unsafe destinations are rejected',()=>{
  const site=profiles.find(s=>s.id==='legis');
@@ -26,7 +28,7 @@ test('every site shows its sections, then exactly 全部文章 · 留言板 · �
   const sections=nav.filter(n=>n.group==='section'),entrances=nav.filter(n=>n.group==='entrance');
   assert.equal(sections.length+entrances.length,nav.length,site.id+' has an ungrouped entry');
   assert.deepEqual(nav.map(n=>n.group),[...sections.map(()=>'section'),...entrances.map(()=>'entrance')],site.id+' mixes groups');
-  assert.deepEqual(entrances.map(n=>n.label),site.id==='scholay-help'?['全部文章','关于']:['全部文章','留言板','关于'],site.id);
+  assert.deepEqual(entrances.map(n=>n.label),NO_GUESTBOOK.has(site.id)?['全部文章','关于']:['全部文章','留言板','关于'],site.id);
   assert(!nav.some(n=>['home','showcase','graph','gallery','roadmap'].includes(n.view)),site.id+' keeps a retired entry');
   assert.equal(nav.filter(n=>n.view==='feed').length,1,site.id);
  }

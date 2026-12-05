@@ -3,7 +3,7 @@
 The core GitHub repository owns the writing rules. Center publishes one validated
 catalog; devices load the selected column's public protocol, common skill, content
 family, domain skill and referenced image guidance before starting a new article.
-`contracts/writing-column-families.json` maps all forty-two enabled columns. Four
+`contracts/writing-column-families.json` maps all fifty-eight enabled columns. Four
 retired academic IDs stay disabled. The catalog is independent of the daily plan.
 
 Rules are maintained as Markdown in `contracts/writing-skills/`; column-specific

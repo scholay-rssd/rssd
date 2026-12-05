@@ -7,8 +7,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {brandLibrary,brandSeeds,siteBrandIds} from '../desktop/scripts/agent/brand-library.mjs';
 async function fixture(t){const data=await mkdtemp(join(tmpdir(),'today-brands-'));t.after(()=>rm(data,{recursive:true,force:true}));return data;}
 test('shared defaults contain the two requested brands and registered canonical sites',async t=>{
- const data=await fixture(t),brands=await brandLibrary({data});assert.equal(brands.length,13);
- assert.equal(brands.filter(b=>b.id.startsWith('site:')).length,11);
+ const data=await fixture(t),brands=await brandLibrary({data});assert.equal(brands.length,17);
+ assert.equal(brands.filter(b=>b.id.startsWith('site:')).length,15);
  assert.match(brands.find(b=>b.name==='恩特学术').description,/enterscholar\.com/);
  assert.match(brands.find(b=>b.name==='学术之门').description,/enter\.scholay\.com/);
  assert.match(brands.find(b=>b.name==='小猪盖被').description,/https:\/\/www\.piggytuck\.com/);
@@ -18,7 +18,7 @@ test('legacy import preserves IDs, versions and exact endnotes without changing 
  const data=await fixture(t),brand={...brandSeeds()[0],id:'existing-id',version:4,endnotes:[{id:'existing-note',label:'原尾注',text:'信息由 [Scholay](https://www.scholay.com/t/M4ZZW8KRE5) 整理。'}]};
  const db=new DatabaseSync(join(data,'papr.db'));db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY,value TEXT NOT NULL)');db.prepare('INSERT INTO settings VALUES (?,?)').run('writing.brands.v1.academic',JSON.stringify([brand]));db.close();
  await writeFile(join(data,'spaces.json'),JSON.stringify({sites:[{spaceId:'academic',legacy:true}]}));
- const before=await readFile(join(data,'papr.db')),list=await brandLibrary({data});assert.equal(list.length,13);assert.deepEqual(list.find(b=>b.id==='existing-id'),brand);assert.deepEqual(await readFile(join(data,'papr.db')),before);
+ const before=await readFile(join(data,'papr.db')),list=await brandLibrary({data});assert.equal(list.length,17);assert.deepEqual(list.find(b=>b.id==='existing-id'),brand);assert.deepEqual(await readFile(join(data,'papr.db')),before);
 });
 test('updates are visible across clients, retain snapshots and reject concurrent stale saves',async t=>{
  const data=await fixture(t),a=await brandLibrary({data}),b=await brandLibrary({data});
@@ -42,7 +42,7 @@ test('custom brands from other spaces are retained and not reimported over later
  const old={...brandSeeds()[1],id:'custom',name:'我的品牌',description:'自定义资料',endnotes:[]};
  const db=new DatabaseSync(join(dir,'papr.db'));db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY,value TEXT NOT NULL)');db.prepare('INSERT INTO settings VALUES (?,?)').run('writing.brands.v1.metho',JSON.stringify([old]));db.close();
  await writeFile(join(data,'spaces.json'),JSON.stringify({sites:[{spaceId:'metho'}]}));
- const first=await brandLibrary({data});assert.equal(first.length,14);
+ const first=await brandLibrary({data});assert.equal(first.length,18);
  await brandLibrary({data,brand:{...old,name:'共享后的修改'},expectedVersion:1});assert.equal((await brandLibrary({data})).find(b=>b.id==='custom').name,'共享后的修改');
 });
 
