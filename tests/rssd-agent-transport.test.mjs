@@ -129,3 +129,15 @@ test('a child that exits before ACP handshake keeps stderr and exitCode without 
  assert.doesNotMatch(error.message,/super-secret/);
  assert.doesNotMatch(error.message,/授权|额度/);
 });
+
+test('Antigravity is a built-in writer launched as its own ACP server',async t=>{
+  const home=await mkdtemp(join(tmpdir(),'rssd-agy-'));t.after(()=>rm(home,{recursive:true,force:true}));
+  const cli=join(home,'agy');
+  await writeFile(cli,'#!/bin/sh\nexit 0\n',{mode:0o755});
+  const registry=new AgentRegistry(join(home,'agents.json'));
+  const agy=(await registry.definitions()).find(a=>a.id==='agy');
+  assert.deepEqual([agy.name,agy.command,agy.args],['Antigravity','agy',['acp']]);
+  await writeFile(join(home,'agents.json'),JSON.stringify({version:1,agents:[{id:'agy',enabled:true,command:cli}]}));
+  const launch=await registry.launch('agy');
+  assert.deepEqual([launch.command,launch.args],[cli,['acp']]);
+});
