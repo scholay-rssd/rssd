@@ -13,6 +13,9 @@ export const AGENTS = [
  {id:'codex',name:'Codex',command:'codex',adapter:'@agentclientprotocol/codex-acp',docs:'https://developers.openai.com/codex/cli/',loginArgs:['login','--device-auth'],authHosts:['openai.com','chatgpt.com']},
  {id:'claude',name:'Claude Code',command:'claude',adapter:'@agentclientprotocol/claude-agent-acp',docs:'https://code.claude.com/docs/en/setup',loginCommand:'claude auth login',authNote:'沿用本机 Claude Code 配置；第三方产品的订阅授权受厂商限制，亦可配置官方 API。'},
  {id:'hermes',name:'Hermes',command:'hermes',args:['acp'],docs:'https://hermes-agent.nousresearch.com/docs/user-guide/features/acp/',loginCommand:'hermes setup'},
+ // Antigravity's CLI. Its own ACP server asks session/request_permission before every edit and command in
+ // its default mode, so the producer's read-only policy holds without a restricted mode.
+ {id:'agy',name:'Antigravity',command:'agy',args:['acp'],docs:'https://antigravity.google/docs/cli',loginCommand:'agy'},
  {id:'gemini',name:'Gemini CLI',command:'gemini',args:['--acp'],docs:'https://geminicli.com/docs/get-started/authentication/',loginCommand:'gemini'},
  {id:'copilot',name:'GitHub Copilot',command:'copilot',args:['--acp','--stdio'],docs:'https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-getting-started',loginCommand:'copilot login'},
  {id:'opencode',name:'OpenCode',command:'opencode',args:['acp'],docs:'https://opencode.ai/docs/acp/',loginCommand:'opencode auth login'},
