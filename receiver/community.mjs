@@ -1,5 +1,5 @@
-import {mkdir,writeFile,rename,readFile} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import {mkdir,writeFile,rename,readFile,chmod} from 'node:fs/promises';
+import {join,resolve,relative,sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import p from '../contracts/rssd-v1.cjs';
 export function publicCommunity(value){
@@ -14,14 +14,17 @@ export function publicCommunity(value){
 export class CommunityMirror{
  constructor(config,{fetchImpl=fetch,now=Date.now}={}){
   const origin=new URL(config.origin);if(origin.protocol!=='https:'||origin.origin!==config.origin)throw Error('Community center requires HTTPS');
-  this.config={...config,siteId:p.id(config.siteId),directory:resolve(config.directory)};this.fetch=fetchImpl;this.now=now;this.next=0;
+  const directory=resolve(config.directory),root=resolve(config.root??directory);if(relative(root,directory).startsWith('..'))throw Error('Community replica must be inside its public root');
+  this.config={...config,siteId:p.id(config.siteId),directory,root};this.fetch=fetchImpl;this.now=now;this.next=0;
  }
  async tick(){
   if(this.now()<this.next)return;this.next=this.now()+60000;const c=this.config;
   const response=await this.fetch(c.origin+'/api/rssd/public/v1/community/sites/'+encodeURIComponent(c.siteId),{redirect:'error',signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('Community replica unavailable: '+response.status);
   const chunks=[];let size=0;for await(const chunk of response.body){size+=chunk.length;if(size>4*1024*1024)throw Error('Community replica is too large');chunks.push(chunk);}
-  const bytes=JSON.stringify(publicCommunity(JSON.parse(Buffer.concat(chunks))));await mkdir(c.directory,{recursive:true,mode:0o755});const target=join(c.directory,'links.json');
-  try{if(await readFile(target,'utf8')===bytes)return;}catch(e){if(e.code!=='ENOENT')throw e;}
-  const temporary=join(c.directory,'links-'+randomUUID()+'.tmp');await writeFile(temporary,bytes,{mode:0o644});await rename(temporary,target);
+  const bytes=JSON.stringify(publicCommunity(JSON.parse(Buffer.concat(chunks))));await mkdir(c.directory,{recursive:true,mode:0o755});
+  // The web server reads this replica: set its modes explicitly, whatever the service umask (receivers run with 0027).
+  let folder=c.root;for(const part of relative(c.root,c.directory).split(sep).filter(Boolean)){folder=join(folder,part);await chmod(folder,0o755);}
+  const target=join(c.directory,'links.json');try{if(await readFile(target,'utf8')===bytes){await chmod(target,0o644);return;}}catch(e){if(e.code!=='ENOENT')throw e;}
+  const temporary=join(c.directory,'links-'+randomUUID()+'.tmp');await writeFile(temporary,bytes,{mode:0o644});await chmod(temporary,0o644);await rename(temporary,target);
  }
 }
