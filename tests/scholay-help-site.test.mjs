@@ -30,7 +30,11 @@ test('Scholay Help publishes all four sections under its own origin and supplies
   const page = path => readFile(join(target, path, 'index.html'), 'utf8');
   const home = await page('');
   assert.ok(home.includes('Scholay 帮助中心'));
-  assert.ok(home.includes('/site-logo.png'));
+  // The published Help presentation ships with the engine: Scholay wordmark, site name as the heading, one block per section.
+  assert.ok(home.includes('/presentation/style.css?v='));
+  assert.ok(home.includes('href="https://www.scholay.com/"'));
+  assert.match(home, /<h1[^>]*>Scholay 帮助中心<\/h1>/);
+  assert.equal(home.match(/class="[^"]*\bhelp-group\b/g)?.length, sections.length);
   for (const section of sections) {
     const sectionPath = 'archive/' + section.id;
     assert.ok(home.includes('/' + sectionPath + '/'));

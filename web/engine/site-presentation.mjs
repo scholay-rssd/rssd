@@ -37,21 +37,22 @@ function fill(template, values) {
   });
 }
 
+// The Help site's published presentation ships with the engine, so a release
+// built from source keeps it. A pack under sites/presentations/<site> overrides it.
 const bundledPack = fileURLToPath(new URL('./help-presentation/', import.meta.url));
 async function installPack(source, target, manifest) {
-  const root = join(source, 'sites/presentations', manifest.siteId);
-  try { if (!(await lstat(root)).isDirectory()) throw Error('Invalid presentation directory'); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; return installPackDir(bundledPack, manifest.siteId, target, manifest); }
-  return installPackDir(root, manifest.siteId, target, manifest);
+  const own = join(source, 'sites/presentations', manifest.siteId);
+  try { await lstat(own); } catch (error) { if (error.code !== 'ENOENT') throw error; return installPackDir(bundledPack, target, manifest); }
+  return installPackDir(own, target, manifest);
 }
-async function installPackDir(root, siteId, target, manifest) {
+async function installPackDir(root, target, manifest) {
   let stat;
   try { stat = await lstat(root); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
   if (!stat.isDirectory()) throw Error('Invalid presentation directory');
   const file = join(root, 'presentation.json');
   if (!(await lstat(file)).isFile()) throw Error('Invalid presentation manifest');
   const raw = await readFile(file), pack = JSON.parse(raw);
-  if (pack.version !== 1 || pack.siteId !== siteId || pack.siteId !== manifest.siteId || !/^[a-f\d]{40}$/.test(pack.revision)
+  if (pack.version !== 1 || pack.siteId !== manifest.siteId || !/^[a-f\d]{40}$/.test(pack.revision)
       || templates.some(name => typeof pack.templates?.[name] !== 'string' || !pack.templates[name])
       || !pack.assets?.[pack.stylesheet] || !pack.stylesheet.endsWith('.css')
       || !pack.assets?.[pack.favicon] || !/\.(svg|png|ico)$/.test(pack.favicon)) {
@@ -79,28 +80,13 @@ async function installPackDir(root, siteId, target, manifest) {
   return pack;
 }
 
-function cardMarkup(template, item, section) {
-  const values = {
-    url:esc(item.route), title:esc(item.title), summary:esc(item.summary || ''),
-    category:esc(item.category || section?.name || ''), date:esc(item.dateLabel || item.date || ''),
-  };
-  if (template.includes('{{cover}}')) values.cover = item.cover?.src ? `<img class="help-card-cover" src="${esc(item.cover.src)}" alt="${esc(item.cover.alt || '')}">` : '';
-  return fill(template, values);
-}
-function languageMenu(controlHtml) {
-  if (!controlHtml) return '';
-  const fragment = parseFragment(controlHtml);
-  const links = [...descendants(fragment)].filter(node => node.tagName === 'a' && attr(node, 'href'));
-  if (!links.length) return controlHtml;
-  const options = links.map(node => {
-    const href = attr(node, 'href'), current = attr(node, 'aria-current') === 'page';
-    const label = attr(node, 'lang') === 'en' ? 'English' : '中文';
-    return `<option value="${esc(href)}"${current ? ' selected' : ''}>${label}</option>`;
-  }).join('');
-  return `<label class="site-language-control"><span class="visually-hidden">语言</span><select class="help-language-select" aria-label="语言" onchange="if(this.value)location.assign(this.value)">${options}</select></label>`;
-}
-function searchBox(english) {
-  return `<form class="help-top-search" action="${english ? '/en/' : '/archive/'}" role="search"><label for="help-top-q">${english ? 'Search' : '搜索'}</label><input id="help-top-q" name="q" type="search" placeholder="${english ? 'Search guides' : '搜索教程、演示或方法'}"></form>`;
+function resourceGroup(pack, section, items, english, limit) {
+  const cards = items.slice(0, limit).map(item => fill(pack.card, {
+    url:esc(item.route), title:esc(item.title), summary:esc(item.summary), category:esc(item.category || section.name), date:esc(item.dateLabel || item.date),
+  })).join('');
+  const countLabel = english ? (items.length === 1 ? 'article' : 'articles') : '篇';
+  return fill(pack.group, {sectionUrl:esc(section.route), sectionName:esc(section.name), count:items.length, countLabel,
+    cards:cards || `<p class="presentation-empty">${english ? 'No articles yet.' : '暂无公开文章。'}</p>`});
 }
 
 function renderPage(raw, route, {site, pack, feed, editions, names}) {
@@ -119,23 +105,13 @@ function renderPage(raw, route, {site, pack, feed, editions, names}) {
     configured.map(item => ({route:item.href, name:item.label, group:item.group, current:best > 0 && navigationMatchLength(item, route) === best}));
   const sectionName = s => english ? names.sections?.[s.id] || s.name : s.name;
   const navLinks = navigation.map(s => `<a class="presentation-nav-link" href="${esc(s.route)}"${s.group ? ` data-group="${esc(s.group)}"` : ''}${(s.current ?? route === s.route) ? ' aria-current="page"' : ''}>${esc(s.name)}</a>`).join('');
-  const homeLink = `<a href="${esc(home)}"${route === home ? ' aria-current="page"' : ''}>${english ? 'Home' : '首页'}</a>`;
-  const shared = {siteName:esc(siteName), homeUrl:home, homeLabel:english ? 'Help' : '帮助中心', homeLink, navigation:navLinks};
-  const listingNode = find(main, hasClass('content-feed'));
-  let movedSearch = '';
-  if (listingNode) {
-    const form = find(listingNode, withId('feed-search-form'));
-    if (form) {movedSearch = serializeOuter(form).replace('<form ', '<form class="help-top-search" '); replace(form, '');}
-    const sidebar = find(listingNode, hasClass('feed-sidebar'));
-    if (sidebar) replace(sidebar, '');
-  }
-  let headerMarkup = fill(pack.templates.header, {...shared, language:languageMenu(outer(find(header, hasClass('site-language-control'))))});
-  if (!headerMarkup.includes('help-top-search')) headerMarkup = headerMarkup.replace('</header>', (movedSearch || searchBox(english)) + '</header>');
-  replace(header, headerMarkup);
+  const shared = {siteName:esc(siteName), homeUrl:home};
+  replace(header, fill(pack.templates.header, {...shared, navigation:navLinks, language:outer(find(header, hasClass('site-language-control')))}));
   const footerLinks = link(english ? '/en/content-feed.xml' : '/content-feed.xml', 'RSS') + outer(find(footer, hasClass('site-family')));
   replace(footer, fill(pack.templates.footer, {...shared, footerLinks}));
   const title = find(main, is('h1'));
   const description = attr(find(head, n => n.tagName === 'meta' && attr(n, 'name') === 'description'), 'content') || '';
+  const group = (s, items, limit = items.length) => resourceGroup(pack.templates, s, items, english, limit);
   const record = english ? editions.find(r => r.route === route) : feed.records.find(r => r.route === route);
   const article = find(main, hasClass('rssd-article'));
   const original = record?.sourceUrl ? feed.records.find(r => site.origin + r.route === record.sourceUrl) : record;
@@ -150,7 +126,7 @@ function renderPage(raw, route, {site, pack, feed, editions, names}) {
     const entries = Array.from(descendants(article)).filter(n => /^h[23]$/.test(n.tagName) && attr(n, 'id'));
     const tocLabel = english ? 'On this page' : '本文目录';
     const toc = entries.length ? `<nav class="presentation-toc" aria-label="${tocLabel}">${entries.map(n => link('#' + attr(n, 'id'), text(n))).join('')}</nav>` : '';
-    layout = fill(pack.templates.article, {...shared, ...hero, lead:esc(record?.summary || ''), content:serialize(article), toc, tocLabel,
+    layout = fill(pack.templates.article, {...hero, lead:esc(record?.summary || ''), content:serialize(article), toc, tocLabel,
       breadcrumbs:crumbs.join(' <span aria-hidden="true">/</span> '), meta:esc(record?.dateLabel || record?.date || '')});
     // Retain the article identity, language state and gallery hooks on the
     // component's semantic article even though its heading moved into the hero.
@@ -161,13 +137,9 @@ function renderPage(raw, route, {site, pack, feed, editions, names}) {
       ...article.attrs.filter(a => a.name.startsWith('data-'))];
     layout = serialize(fragment);
   } else if (route === home) {
-    const records = english ? editions : feed.records;
-    const count = s => records.filter(r => s.members?.includes(r.section)).length;
-    const doors = sections.map(s => `<a class="help-door" href="${esc(s.route)}"><strong>${esc(sectionName(s))}</strong><p>${esc(s.description || '')}</p><span>${count(s)}${english ? '' : ' 篇'}</span></a>`).join('');
-    const recent = records.slice().sort((a, b) => String(b.dateLabel || b.date || '').localeCompare(String(a.dateLabel || a.date || ''))).slice(0, 4);
-    const cards = recent.map(r => cardMarkup(pack.templates.card, r, sections.find(s => s.members?.includes(r.section)) || {name:''})).join('');
-    const content = `<nav class="help-doors" aria-label="${english ? 'Sections' : '从四个栏目开始'}">${doors}</nav><section class="help-recent"><div class="help-recent-head"><h2>${english ? 'Recent' : '最近更新'}</h2><a href="${english ? '/en/' : '/archive/'}">${english ? 'All' : '全部文章'}</a></div><div class="help-card-grid">${cards}</div></section>`;
-    layout = fill(pack.templates.hub, {...shared, ...hero, eyebrow:'', title:english ? 'What do you need to do?' : '要办哪一件？', lead:'', content});
+    const body = english ? group({name:siteName,route:home}, editions) :
+      sections.map(s => group(s, feed.records.filter(r => s.members.includes(r.section)), 6)).join('');
+    layout = fill(pack.templates.hub, {...hero, eyebrow:'', title:esc(siteName), lead:esc(english ? names.slogan : site.description), content:body});
   } else {
     const listing = find(main, hasClass('content-feed'));
     const heading = title?.parentNode;
@@ -179,12 +151,11 @@ function renderPage(raw, route, {site, pack, feed, editions, names}) {
       const items = selected ? feed.records.filter(r => selected.members.includes(r.section)) : feed.records;
       const start = (Number(route.match(/\/page\/(\d+)\/$/)?.[1] || 1) - 1) * feedPageSize;
       const entries = find(listing, withId('feed-entries'));
-      const cards = items.slice(start, start + feedPageSize).map(item => cardMarkup(pack.templates.card, item, selected || {name:'全部内容'})).join('');
-      if (entries) entries.childNodes = parseFragment(cards || `<p class="presentation-empty">${english ? 'No articles yet.' : '暂无公开文章。'}</p>`).childNodes;
+      if (entries) entries.childNodes = parseFragment(group(selected || {route:'/archive/', name:'全部内容'}, items.slice(start, start + feedPageSize))).childNodes;
     } else if (title) {
       replace(title);
     }
-    layout = fill(pack.templates.hub, {...shared, ...hero, content:serialize(main)});
+    layout = fill(pack.templates.hub, {...hero, content:serialize(main)});
   }
   replace(main, layout);
 
@@ -201,7 +172,7 @@ function renderPage(raw, route, {site, pack, feed, editions, names}) {
 
 export async function attachSitePresentation({site, source, target, manifest, languagePack}) {
   if (site.id !== 'scholay-help') return manifest;
-  const pack = await installPack(source, target, manifest) || await installPackDir(bundledPack, site.id, target, manifest);
+  const pack = await installPack(source, target, manifest);
   if (!pack) return manifest;
   const read = async name => JSON.parse(await readFile(join(target, name), 'utf8'));
   const feed = await read('content-feed-index.json');
