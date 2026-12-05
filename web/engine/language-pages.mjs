@@ -123,7 +123,10 @@ export async function renderLanguagePages({job,target,source,previousRoot,site,n
  }
  const home=await readFile(join(target,custom?'journal/index.html':'index.html'),'utf8'),brand=englishBrand(site,names);
  const cards=records.slice().sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).map(r=>`<article class="entry"><div class="entry-meta">${esc(r.date)}</div><h2><a href="${esc(r.route)}">${esc(r.title)}</a></h2><p>${esc(r.summary)}</p><a class="read" href="${esc(r.route)}">Read article ↗</a></article>`).join('');
- const englishHome=EnglishShell(home,{site,names,familyNames,title:brand.name,summary:brand.slogan,route:directory,sourceRoute:custom?'/journal/':'/',index:true,directory,body:`<section class="hero compact"><h1>${esc(brand.name)}</h1><p>${esc(brand.slogan)}</p></section><section class="entries">${cards||'<p>No English articles have been published yet.</p>'}</section>`});
+ // /journal/ is an alias whose canonical is /archive/, so a custom homepage pairs its
+ // English directory with /archive/ (or, when /en/archive/ already holds that pair, with nothing).
+ const homeSource=!custom?'/':nativeEnglishHome?null:'/archive/';
+ const englishHome=EnglishShell(home,{site,names,familyNames,title:brand.name,summary:brand.slogan,route:directory,sourceRoute:homeSource,index:true,directory,body:`<section class="hero compact"><h1>${esc(brand.name)}</h1><p>${esc(brand.slogan)}</p></section><section class="entries">${cards||'<p>No English articles have been published yet.</p>'}</section>`});
  await write(directory.slice(1)+'index.html',englishHome);paths.set(directory,seo.page(directory,englishHome).lastmod);
  if(nativeEnglishHome){
   const groups=new Map();for(const record of records){const category=sectionNames.get(record.id)||'Articles';groups.set(category,[...(groups.get(category)||[]),record]);}
@@ -132,6 +135,12 @@ export async function renderLanguagePages({job,target,source,previousRoot,site,n
   await write('en/archive/index.html',archive);paths.set('/en/archive/',seo.page('/en/archive/',archive).lastmod);
  }
  if(!custom){const chineseHome=addLanguageUi(home,{site,zh:'/',en:'/en/',locale:'zh-CN'});await write('index.html',chineseHome);paths.set('/',seo.page('/',chineseHome).lastmod);}
+ else{
+  // Return the pair on the Chinese /archive/ page. Only the head links change, so the Theme's authored
+  // archive layout stays as it is.
+  let archive=null;try{archive=await readFile(join(target,'archive/index.html'),'utf8');}catch(error){if(error.code!=='ENOENT')throw error;}
+  if(archive){archive=archive.replace(/<link\b[^>]*\bhreflang=["'][^"']+["'][^>]*>/g,'').replace('</head>',alternates(site,'/archive/',nativeEnglishHome?'/en/archive/':directory)+'</head>');await write('archive/index.html',archive);paths.set('/archive/',seo.page('/archive/',archive).lastmod);}
+ }
  await write('site-language.js',await readFile(new URL('./site-language.js',import.meta.url),'utf8'));
  await write('language-discussion.js',await readFile(new URL('../modules/discussion/discussion-links.v1.js',import.meta.url),'utf8'));
  await write('en/published-content.json',JSON.stringify({version:1,siteId:site.id,locale:'en',records}));
