@@ -3,6 +3,30 @@ import {sectionWorkPolicy} from './work-types.mjs';
 // A section may also say which work types it takes and whether its long articles get a card page
 // (`workTypes`, `articleCards`; see work-types.mjs). Without them it takes long articles only.
 export const SITE_SECTIONS={
+  "scholay-journal": [
+    {"id":"journals","name":"期刊百科","defaultMode":"encyclopedia","workTypes":["article","note"],"articleCards":true},
+    {"id":"submission","name":"投稿实务","defaultMode":"documentation"},
+    {"id":"calls","name":"征稿特刊","defaultMode":"xiwen","workTypes":["article","note"]},
+    {"id":"publishing","name":"出版观察","defaultMode":"observation","workTypes":["article","note"],"articleCards":true}
+  ],
+  "scholay-mba": [
+    {"id":"programs","name":"院校项目","defaultMode":"encyclopedia","workTypes":["article","note"],"articleCards":true},
+    {"id":"exams","name":"备考申请","defaultMode":"documentation"},
+    {"id":"research","name":"管理研究","defaultMode":"observation","workTypes":["article","note"],"articleCards":true},
+    {"id":"doctoral","name":"商科读博","defaultMode":"documentation"}
+  ],
+  "mbti": [
+    {"id":"types","name":"人格图鉴","defaultMode":"encyclopedia","workTypes":["article","note"],"articleCards":true},
+    {"id":"research","name":"人格研究","defaultMode":"observation","workTypes":["article","note"],"articleCards":true},
+    {"id":"academia","name":"学术人格","defaultMode":"documentation","workTypes":["article","note"]},
+    {"id":"careers","name":"性格职场","defaultMode":"documentation"}
+  ],
+  "scholay-univ": [
+    {"id":"graduate-schools","name":"研究生院","defaultMode":"encyclopedia","workTypes":["article","note"],"articleCards":true},
+    {"id":"research","name":"科研实力","defaultMode":"observation","workTypes":["article","note"],"articleCards":true},
+    {"id":"admissions","name":"读研申请","defaultMode":"documentation"},
+    {"id":"degrees","name":"学位认证","defaultMode":"documentation"}
+  ],
   "scholay-help": [
     {"id":"tutorials","name":"功能教程","defaultMode":"documentation","articleCards":true},
     {"id":"demos","name":"任务演示","defaultMode":"documentation","workTypes":["article","note"]},
