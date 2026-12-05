@@ -37,7 +37,7 @@ test('a site-owned pack wraps the normal release, its two locales and archives w
   await writeFile(join(pack, 'assets/theme.css'), 'main{}');
   await writeFile(join(pack, 'assets/mark.svg'), '<svg/>');
   const news = [
-    {id:'first', sectionId:'tutorials', category:'功能教程', title:'校验 <标题> & 步骤', summary:'内容摘要', markdown:'## 核对\n\n正文第一行。', date:'2026-12-02'},
+    {id:'first', sectionId:'account', category:'账户与会员', title:'校验 <标题> & 步骤', summary:'内容摘要', markdown:'## 核对\n\n正文第一行。', date:'2026-12-02'},
     {id:'independent', locale:'en', translationSourceStatus:'independent', category:'Feature guides', title:'English guide', summary:'An English introduction.', markdown:'## Start\n\nAn independent edition.', date:'2026-12-01'},
   ];
   const snapshot = {news, data:{year:[], history:[]}, openSource:{items:[]}, permalinks:{'news:first':'/news/first/', 'news:independent':'/en/news/independent/'}};
@@ -45,7 +45,7 @@ test('a site-owned pack wraps the normal release, its two locales and archives w
   const page = path => readFile(join(target, path, 'index.html'), 'utf8');
   assert.equal(manifest.byteHashes['presentation/theme.css'], sitePack.assets['theme.css']);
   assert.deepEqual(JSON.parse(await readFile(join(target, 'release.json'))).presentation, manifest.presentation);
-  for (const route of ['', 'archive/tutorials', 'news/first', 'en', 'en/news/independent']) {
+  for (const route of ['', 'archive/account', 'news/first', 'en', 'en/news/independent']) {
     const html = await page(route);
     assert.match(html, /data-design="pack"/);
     assert.equal(html.match(/<script data-site-analytics\b/g)?.length, 1);
@@ -54,7 +54,7 @@ test('a site-owned pack wraps the normal release, its two locales and archives w
     assert.equal(html.match(/<h1[\s>]/g)?.length, 1);
     assert.equal(manifest.hashes[route ? route+'/index.html' : 'index.html'], digest(html));
   }
-  const home = await page(''), article = await page('news/first'), listing = await page('archive/tutorials');
+  const home = await page(''), article = await page('news/first'), listing = await page('archive/account');
   assert.match(home, /校验 &lt;标题&gt; &amp; 步骤/);
   assert.match(home, /任务演示/);
   assert.match(article, /href="#核对"/);
@@ -67,7 +67,7 @@ test('a site-owned pack wraps the normal release, its two locales and archives w
   const nav = html => html.match(/<nav>(.*?)<\/nav>/)[1];
   assert.match(nav(home), /href="\/archive\/" data-group="entrance">全部文章<\/a>/);
   assert.match(nav(home), /href="\/about\/" data-group="entrance">关于<\/a>/);
-  assert.match(nav(listing), /href="\/archive\/tutorials\/" data-group="section" aria-current="page">功能教程/);
+  assert.match(nav(listing), /href="\/archive\/account\/" data-group="section" aria-current="page">账户与会员/);
   assert.doesNotMatch(nav(listing), /href="\/archive\/"[^>]*aria-current/);
   assert.doesNotMatch(nav(await page('en')), /全部文章/);
   assert.match(listing, /class="resource-card" href="\/news\/first\/"/);
