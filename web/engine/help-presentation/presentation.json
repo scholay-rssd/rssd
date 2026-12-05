@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "siteId": "scholay-help",
+  "revision": "a0910874af8c2a5ec968b5b3ed4acb382897a1e7",
+  "stylesheet": "theme.css",
+  "favicon": "mark.svg",
+  "assets": {
+    "theme.css": "60a8f0af7daa30d68be7dec58b406cce46a33cb275dd741be27e96cb9f12a518",
+    "mark.svg": "376738e414c90f767f5628f744ff6513cafd577fd431c2c73f1d7908a9cd551e"
+  },
+  "templates": {
+    "header": "<header class=\"help-header\"><a class=\"help-brand\" href=\"{{homeUrl}}\"><img src=\"/site-logo.png\" width=\"23\" height=\"23\" alt=\"\"></a><a class=\"help-home\" href=\"{{homeUrl}}\">{{homeLabel}}</a>{{language}}</header>",
+    "footer": "<footer class=\"help-footer\">{{footerLinks}}</footer>",
+    "hub": "<div class=\"help-frame\"><aside class=\"help-rail\"><nav>{{homeLink}}{{navigation}}</nav></aside><div class=\"help-stage\"><section class=\"help-hero\"><div class=\"help-wrap\"><h1>{{title}}</h1><p class=\"help-lead\">{{lead}}</p></div></section><main class=\"help-main\">{{content}}</main></div></div>",
+    "article": "<div class=\"help-frame\"><aside class=\"help-rail\"><nav>{{homeLink}}{{navigation}}</nav></aside><div class=\"help-stage\"><section class=\"help-hero\"><div class=\"help-wrap\"><nav class=\"help-crumbs\" aria-label=\"breadcrumb\">{{breadcrumbs}}</nav><h1>{{title}}</h1></div></section><main class=\"help-article-grid\"><article>{{content}}</article><aside class=\"help-toc\"><p>{{tocLabel}}</p>{{toc}}</aside></main></div></div>",
+    "group": "<section class=\"help-recent\"><div class=\"help-recent-head\"><h2><a href=\"{{sectionUrl}}\">{{sectionName}}</a></h2><span>{{count}} {{countLabel}}</span></div><div class=\"help-card-grid\">{{cards}}</div></section>",
+    "card": "<a class=\"help-card\" href=\"{{url}}\">{{cover}}<span class=\"help-card-kicker\">{{category}}</span><strong>{{title}}</strong><p>{{summary}}</p><span class=\"help-card-foot\"><time>{{date}}</time><span>阅读</span></span></a>"
+  }
+}
