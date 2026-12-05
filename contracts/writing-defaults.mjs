@@ -8,7 +8,7 @@ import {writableSectionsForSite} from './site-sections.mjs';
 import {sectionWorkPolicy} from './work-types.mjs';
 import contract from './writing-defaults-v1.cjs';
 
-export const WRITING_DEFAULTS_VERSION='2026-12-06.2';
+export const WRITING_DEFAULTS_VERSION='2026-12-06.3';
 export const WRITING_DOMAIN_IDS=['scholay-help','academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal','scholay-journal','scholay-mba','mbti','scholay-univ','scholay-med'];
 const elements={
  'scholay-med/popular':['一个常见疾病、检查或用药问题','有共识的结论及其指南或权威机构出处','何时需要就医的提示'],
@@ -31,7 +31,10 @@ const elements={
  'scholay-univ/research':['一所高校或一个学科','公开数据或官方资料及其年份','优势、特点与数据局限'],
  'scholay-univ/admissions':['一项具体的申请任务','依据院校官方要求的步骤','时间节点、费用与可核对的结果'],
  'scholay-univ/degrees':['一项认证或联合培养事项','资格、条件、费用与期限','主管机构的官方入口与依据'],
- 'scholay-help/tutorials':['读者要完成的功能和适用条件','真实入口与可复现的操作步骤','结果的界面表现及核对方式'],
+ 'scholay-help/account':['读者遇到的账户、会员或付款情形与适用条件','真实入口与办理步骤，以及需要准备的信息','确认生效的界面表现，价格、额度或期限的采集日期'],
+ 'scholay-help/library':['要找或要整理的文献，以及功能的适用条件','真实入口、检索条件或导入要求和操作步骤','结果的界面表现，以及核对论文身份或引文的办法'],
+ 'scholay-help/writing':['稿件所处的写作或投稿环节与功能的适用条件','真实入口与操作步骤，期刊要求引用作者指南','输出稿件或参考文献的检查办法与常见错误'],
+ 'scholay-help/assistant':['要完成的分析或作图任务，以及交给助手的材料','真实入口与关键操作步骤，界面演示标明示例','输出结果的读法与用原数据复核的办法'],
  'scholay-help/demos':['示例材料的来源、内容和任务目标','从输入到输出的关键操作和界面演示','结果读法与用原材料复核的办法'],
  'scholay-help/methods':['方法要回答的问题和适用条件','公开数据在 Scholay 科研助手里的关键步骤','结果读法、助手输出的复核与常见误解'],
  'scholay-help/updates':['开篇的广告声明，以及本篇推介的一个功能、套餐、活动或更新','真实界面截图或界面演示，以及可以打开的入口','适用对象、条件和期限，价格或额度的采集日期'],
@@ -80,7 +83,7 @@ const families=JSON.parse(readFileSync(new URL('./writing-column-families.json',
 export const WRITING_RULE_SKILL_IDS=['rssd-writing-base','rssd-writing-note',...new Set(Object.values(families).map(id=>'rssd-writing-'+id)),...WRITING_DOMAIN_IDS.map(id=>'rssd-domain-'+id)];
 export const WRITING_RULE_PATHS=[...WRITING_RULE_SKILL_IDS.map(id=>'contracts/writing-skills/'+id+'/SKILL.md'),'contracts/writing-skills/rssd-writing-base/references/images.md'];
 // Keep unchanged skill revisions stable when the catalog gains a workspace.
-const skillVersions={'rssd-domain-scholay-med':'2026-12-06.2','rssd-domain-scholay-journal':'2026-12-06.1','rssd-domain-scholay-mba':'2026-12-06.1','rssd-domain-mbti':'2026-12-06.1','rssd-domain-scholay-univ':'2026-12-06.1','rssd-domain-scholay-help':'2026-12-05.1','rssd-writing-scholay-promo':'2026-12-05.1'};
+const skillVersions={'rssd-domain-scholay-med':'2026-12-06.2','rssd-domain-scholay-journal':'2026-12-06.1','rssd-domain-scholay-mba':'2026-12-06.1','rssd-domain-mbti':'2026-12-06.1','rssd-domain-scholay-univ':'2026-12-06.1','rssd-domain-scholay-help':'2026-12-06.3','rssd-writing-scholay-promo':'2026-12-05.1'};
 function skill(id){
  const content=readFileSync(new URL('./writing-skills/'+id+'/SKILL.md',import.meta.url),'utf8');
  return {id,name:id,version:skillVersions[id]??'2026-11-22.1',contentHash:contract.textHash(content),content};

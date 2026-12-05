@@ -27,7 +27,7 @@ test('each configured and migrated site section owns explicitly registered page 
   }
  }
  const registered=Object.entries(exportDesigns).flatMap(([siteId,design])=>Object.keys(design.sections).map(sectionId=>siteId+':'+sectionId));
- assert.deepEqual(new Set(registered),catalog);assert.equal(catalog.size,137);assert.equal(ids.size,274);
+ assert.deepEqual(new Set(registered),catalog);assert.equal(catalog.size,141);assert.equal(ids.size,282);
  for(const siteId of migratedSites)assert.equal(new Set(migratedSections.map(id=>exportDesigns[siteId].sections[id][0])).size,4);
  assert.equal(exportTemplate({siteId:'scholay-today',workspaceId:'academic',sectionId:'briefings',format:'pages'}).layout,'dispatch');
 });

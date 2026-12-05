@@ -34,10 +34,14 @@ export const SITE_SECTIONS={
     {"id":"degrees","name":"学位认证","defaultMode":"documentation"}
   ],
   "scholay-help": [
-    {"id":"tutorials","name":"功能教程","defaultMode":"documentation","articleCards":true},
+    {"id":"account","name":"账户与会员","defaultMode":"documentation","articleCards":true},
+    {"id":"library","name":"文献检索与管理","defaultMode":"documentation","articleCards":true},
+    {"id":"writing","name":"写作与投稿","defaultMode":"documentation","articleCards":true},
+    {"id":"assistant","name":"科研助手与绘图","defaultMode":"documentation","articleCards":true},
     {"id":"demos","name":"任务演示","defaultMode":"documentation","workTypes":["article","note"]},
     {"id":"methods","name":"方法图解","defaultMode":"documentation","workTypes":["article","note"]},
-    {"id":"updates","name":"产品动态","defaultMode":"documentation","articleCards":true}
+    {"id":"updates","name":"产品动态","defaultMode":"documentation","articleCards":true},
+    {"id":"tutorials","name":"功能教程","defaultMode":"documentation","articleCards":true,"writable":false}
   ],
   "scholay-today": [
     {
