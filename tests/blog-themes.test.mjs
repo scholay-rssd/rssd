@@ -10,7 +10,7 @@ import {BLOG_SITES,blogPreset} from '../web/themes/journal/blog-presets.mjs';
 
 test('registered presets cover the sites; engine homepages keep published bodies, routes and a small CSS budget',async t=>{
   assert.equal(BLOG_SITES['scholay-today'],undefined);
-  assert.equal(Object.keys(BLOG_SITES).length,14);
+  assert.equal(Object.keys(BLOG_SITES).length,15);
   const root=await mkdtemp(join(tmpdir(),'blog-themes-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   for(const profile of profiles.filter(s=>!s.legacy&&!['personal','piggytuck'].includes(s.id))){

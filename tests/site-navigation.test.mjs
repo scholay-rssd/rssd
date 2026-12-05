@@ -10,7 +10,7 @@ import {createFeedIndex,renderFeed} from '../web/engine/content-feed.mjs';
 import {buildSiteRelease} from '../web/engine/render-site.mjs';
 import {homepagePath} from '../web/engine/theme-homepage.mjs';
 // Sites without a guestbook service.
-const NO_GUESTBOOK=new Set(['scholay-help','scholay-journal','scholay-mba','mbti','scholay-univ']);
+const NO_GUESTBOOK=new Set(['scholay-help','scholay-journal','scholay-mba','mbti','scholay-univ','scholay-med']);
 
 test('section counts vary independently of navigation; unsafe destinations are rejected',()=>{
  const site=profiles.find(s=>s.id==='legis');

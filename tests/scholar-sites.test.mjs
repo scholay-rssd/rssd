@@ -8,12 +8,13 @@ import {buildSiteRelease} from '../scripts/site-pages.mjs';
 import {writableSectionsForSite} from '../contracts/site-sections.mjs';
 import {buildWritingDefaultsCatalog, resolveWritingDefaults} from '../contracts/writing-defaults.mjs';
 
-// The four sites added together on 2026-12-06: id, public origin and section IDs.
+// Scholar sites added on 2026-12-06: id, public origin and section IDs.
 const SITES = {
   'scholay-journal': ['https://journals.scholay.com', ['journals', 'submission', 'calls', 'publishing']],
   'scholay-mba': ['https://mba.scholay.com', ['programs', 'exams', 'research', 'doctoral']],
   'mbti': ['https://mbti.scholay.com', ['types', 'research', 'academia', 'careers']],
   'scholay-univ': ['https://univ.scholay.com', ['graduate-schools', 'research', 'admissions', 'degrees']],
+  'scholay-med': ['https://med.scholay.com', ['popular', 'frontiers', 'guidelines', 'clinical-research']],
 };
 const source = {repository: 'scholay-rssd/rssd', commit: 'a'.repeat(40), files: [{path: 'contracts/writing-defaults.mjs', sha256: 'b'.repeat(64)}]};
 
@@ -54,4 +55,9 @@ for (const [id, [origin, sectionIds]] of Object.entries(SITES)) {
 test('the MBTI site states the trademark disclaimer on its about page', async () => {
   const about = JSON.parse(await readFile('sites/about/mbti.json', 'utf8'));
   assert.ok(about.paragraphs.some(text => text.includes('The Myers-Briggs Company') && text.includes('没有关联')));
+});
+
+test('the medical site states that it gives no diagnosis or treatment advice', async () => {
+  const about = JSON.parse(await readFile('sites/about/scholay-med.json', 'utf8'));
+  assert.ok(about.paragraphs.some(text => text.includes('不构成诊断或治疗建议')));
 });

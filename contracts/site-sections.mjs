@@ -3,6 +3,12 @@ import {sectionWorkPolicy} from './work-types.mjs';
 // A section may also say which work types it takes and whether its long articles get a card page
 // (`workTypes`, `articleCards`; see work-types.mjs). Without them it takes long articles only.
 export const SITE_SECTIONS={
+  "scholay-med": [
+    {"id":"popular","name":"医学科普","defaultMode":"encyclopedia","workTypes":["article","note"],"articleCards":true},
+    {"id":"frontiers","name":"医学前沿","defaultMode":"observation","workTypes":["article","note"],"articleCards":true},
+    {"id":"guidelines","name":"指南解读","defaultMode":"documentation"},
+    {"id":"clinical-research","name":"临床研究","defaultMode":"documentation","workTypes":["article","note"]}
+  ],
   "scholay-journal": [
     {"id":"journals","name":"期刊百科","defaultMode":"encyclopedia","workTypes":["article","note"],"articleCards":true},
     {"id":"submission","name":"投稿实务","defaultMode":"documentation"},

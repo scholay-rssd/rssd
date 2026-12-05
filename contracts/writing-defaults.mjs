@@ -8,9 +8,13 @@ import {writableSectionsForSite} from './site-sections.mjs';
 import {sectionWorkPolicy} from './work-types.mjs';
 import contract from './writing-defaults-v1.cjs';
 
-export const WRITING_DEFAULTS_VERSION='2026-12-06.1';
-export const WRITING_DOMAIN_IDS=['scholay-help','academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal','scholay-journal','scholay-mba','mbti','scholay-univ'];
+export const WRITING_DEFAULTS_VERSION='2026-12-06.2';
+export const WRITING_DOMAIN_IDS=['scholay-help','academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal','scholay-journal','scholay-mba','mbti','scholay-univ','scholay-med'];
 const elements={
+ 'scholay-med/popular':['一个常见疾病、检查或用药问题','有共识的结论及其指南或权威机构出处','何时需要就医的提示'],
+ 'scholay-med/frontiers':['一项真实研究或审批进展及原始出处','研究设计、证据等级与主要结果','局限与对临床实践的实际意义'],
+ 'scholay-med/guidelines':['一份真实指南或共识及其发布机构和版本','更新要点与推荐等级','与旧版或其他指南的差异'],
+ 'scholay-med/clinical-research':['一个具体的临床研究方法问题','方法学文献或报告规范的出处','常见错误与可核对的做法'],
  'scholay-journal/journals':['一本真实期刊及其官方主页','学科定位、收录与指标的来源和年份','投稿要求与适合的稿件类型'],
  'scholay-journal/submission':['投稿流程中的一个具体环节','依据官方作者指南的步骤','常见问题与可核对的结果'],
  'scholay-journal/calls':['真实的征稿启事和发布期刊','主题范围与截稿日期','官方投稿入口与投稿条件'],
@@ -76,7 +80,7 @@ const families=JSON.parse(readFileSync(new URL('./writing-column-families.json',
 export const WRITING_RULE_SKILL_IDS=['rssd-writing-base','rssd-writing-note',...new Set(Object.values(families).map(id=>'rssd-writing-'+id)),...WRITING_DOMAIN_IDS.map(id=>'rssd-domain-'+id)];
 export const WRITING_RULE_PATHS=[...WRITING_RULE_SKILL_IDS.map(id=>'contracts/writing-skills/'+id+'/SKILL.md'),'contracts/writing-skills/rssd-writing-base/references/images.md'];
 // Keep unchanged skill revisions stable when the catalog gains a workspace.
-const skillVersions={'rssd-domain-scholay-journal':'2026-12-06.1','rssd-domain-scholay-mba':'2026-12-06.1','rssd-domain-mbti':'2026-12-06.1','rssd-domain-scholay-univ':'2026-12-06.1','rssd-domain-scholay-help':'2026-12-05.1','rssd-writing-scholay-promo':'2026-12-05.1'};
+const skillVersions={'rssd-domain-scholay-med':'2026-12-06.2','rssd-domain-scholay-journal':'2026-12-06.1','rssd-domain-scholay-mba':'2026-12-06.1','rssd-domain-mbti':'2026-12-06.1','rssd-domain-scholay-univ':'2026-12-06.1','rssd-domain-scholay-help':'2026-12-05.1','rssd-writing-scholay-promo':'2026-12-05.1'};
 function skill(id){
  const content=readFileSync(new URL('./writing-skills/'+id+'/SKILL.md',import.meta.url),'utf8');
  return {id,name:id,version:skillVersions[id]??'2026-11-22.1',contentHash:contract.textHash(content),content};
