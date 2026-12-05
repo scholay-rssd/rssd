@@ -14,7 +14,7 @@ import {validateNews} from '../admin/news.mjs';
 const fixture=async t=>{const root=await mkdtemp(join(tmpdir(),'rssd-catalog-'));t.after(()=>rm(root,{recursive:true,force:true}));return root;};
 const response=value=>async()=>new Response(JSON.stringify(value),{status:200});
 test('all registered descriptors expose ordered stable IDs independently of the legacy five columns',()=>{
- assert.equal(profiles.length,15);
+ assert.equal(profiles.length,16);
  for(const site of profiles){const d=siteDescriptor(site);assert.equal(d.sectionCatalog.sections.length,site.id==='scholay-today'?8:4);assert.equal(new Set(d.sectionCatalog.sections.map(s=>s.id)).size,d.sectionCatalog.sections.length);assert.deepEqual(d.articleCategories,d.sectionCatalog.sections.filter(s=>s.enabled!==false).map(s=>s.name));assert.deepEqual(d.sectionCatalog.sections.map(s=>s.order),d.sectionCatalog.sections.map((_,i)=>i));assert.equal(d.sectionCatalog.revision,siteDescriptor(site).sectionCatalog.revision);}
 });
 

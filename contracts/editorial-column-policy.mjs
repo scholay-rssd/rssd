@@ -2,6 +2,12 @@
 import {requirePublishSection} from './site-sections.mjs';
 export const COLUMN_POLICY_VERSION='2026-11-04';
 export const COLUMN_RULES={
+  "scholay-med": {
+    "popular": "一篇讲清一个常见疾病、检查或用药问题，只写有共识的结论并引用指南或权威机构资料；不给个人化诊疗建议，不推荐具体药物和剂量，涉及症状时提示及时就医。",
+    "frontiers": "围绕一项真实的医学研究或新药、新疗法进展，讲清研究设计、证据等级、主要结果和局限，引用原始论文或监管机构公告；不夸大疗效。",
+    "guidelines": "围绕一份真实的临床指南或专家共识，写清发布机构、版本、更新要点和推荐等级，以指南原文为准并注明发布日期。",
+    "clinical-research": "围绕一个临床研究方法问题，讲清适用场景、做法和常见错误，引用方法学文献或报告规范（如 CONSORT、STROBE）原文。"
+  },
   "scholay-journal": {
     "journals": "一篇介绍一本真实期刊：主办方、学科定位、收录情况和投稿要点，指标标明来源与年份；不搬运商业数据库的整表数据。",
     "submission": "围绕投稿流程中的一个具体环节，写清前提、步骤和读者能核对的结果；期刊要求以官方作者指南为准。",

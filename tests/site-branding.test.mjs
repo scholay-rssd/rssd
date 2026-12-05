@@ -8,7 +8,7 @@ import {buildSiteRelease} from '../web/engine/render-site.mjs';
 import {siteBranding} from '../sites/branding/assets.mjs';
 import manifest from '../sites/branding/manifest.json' with {type:'json'};
 // Sites that carry the Scholay mark until they have their own artwork.
-const SCHOLAY_MARK=new Set(['scholay-help','scholay-journal','scholay-mba','mbti','scholay-univ']);
+const SCHOLAY_MARK=new Set(['scholay-help','scholay-journal','scholay-mba','mbti','scholay-univ','scholay-med']);
 
 test('approved nine-site branding reaches headers and multi-size favicons without changing academic branding',async t=>{
  const root=await mkdtemp(join(tmpdir(),'site-branding-'));t.after(()=>rm(root,{recursive:true,force:true}));
