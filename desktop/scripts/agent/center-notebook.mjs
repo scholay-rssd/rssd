@@ -15,7 +15,7 @@ blocks 保持完整正文和顺序，可用 paragraph、markdown、heading（含
 sources 每条包含 id、title、url、summary、acquiredVia（rss/web/record）、reviewed=false；正文行 sourceIds 引用实际来源 ID。blockNotes[行ID].notes 和 internalNotes 使用写作协议规定的五类字段。不要填写 modelSignatures、meta 或运行记录，由服务记录真实智能体与会话信息。
 metadata.platformContent 按本单平台要求填写；没有中心媒体 ID 时不要伪造 media，已有图片保持真实链接。`;
 
-export function notebookEdition(result,{source,signature,sectionId,locale,origin,workspaceId,strictRegisteredImages=false,extraMediaIds=[],recordKind=null,recordId}={}){
+export function notebookEdition(result,{source,signature,topicSignature=null,sectionId,locale,origin,workspaceId,strictRegisteredImages=false,extraMediaIds=[],recordKind=null,recordId}={}){
  const input=result?.notebook;
  if(!input||input.version!==2)throw Error('智能体结果缺少 notebook v2 正文与私有备注结构；输出已保留');
  const n=cleanNotebookCitations(input),previous=source?.payload?.metadata?.notebook;
@@ -29,7 +29,9 @@ export function notebookEdition(result,{source,signature,sectionId,locale,origin
  n.internalNotes=appendInternalNotes(previous?.internalNotes,n.internalNotes||{});
  const oldNotes=previous?privateEditorialData(previous).blockNotes||{}:{};
  n.blockNotes={...oldNotes,...Object.fromEntries(Object.entries(n.blockNotes||{}).map(([id,entry])=>[id,{...entry,notes:appendInternalNotes(oldNotes[id]?.notes,entry.notes)}]))};
- n.modelSignatures=[...(previous?.modelSignatures||[]),...(signature?[signature]:[])];
+ // The agent that chose the topic comes before the writing agents, once per work; the writing signature stays last.
+ const earlier=previous?.modelSignatures||[],topic=topicSignature&&!earlier.some(s=>s.action==='topic'&&s.runId===topicSignature.runId)?[topicSignature]:[];
+ n.modelSignatures=[...earlier,...topic,...(signature?[signature]:[])];
  // The frozen task owns placement. The agent cannot redirect its result.
  if(sectionId)n.sectionId=sectionId;
  if(origin){

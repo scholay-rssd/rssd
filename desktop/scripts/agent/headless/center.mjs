@@ -38,7 +38,7 @@ export async function centerCommand(argv,{emit=value=>console.log(JSON.stringify
     const result={file:resolve(out),personas:upload.personas.map(({snapshot,founderName})=>({id:snapshot.preset.id,revision:snapshot.preset.revision,founder:founderName}))};emit(result);return result;
   }
   if(!command||command==='help'||command==='--help'){
-    emit({commands:['login <origin> [--name device-name]','connect <origin> --token-file <file>','browser-login <https://site> (sign in once in a visible window for signed-in web materials)','status','registry','demands [--workspace id] [--section id] [--states a,b] [--type article|note] [--since iso] [--search text] [--limit n] [--offset n] [--total]','withdraw --id demandId','personas --pack persona-pack.json [--check]','personas-export --library dir --out file.json','pool-leads [--platform id] [--query text] [--limit n]','pool-add --workspace id --section id --file topics.json [--locales zh-CN,en] [--dry-run]','store-en --work workId [--revision n]','enqueue-translate --work workId [--revision n]','claim --workspace id [--section id] [--id demandId] [--store-only]','submit <packet.json> [--store-only]','recover [requestId] [--retry]','retry-website --workspace id --request-key key --job-id id','work --agent id --workspace id [--section id] [--id demandId] [--once] [--resume] [--store-only]','ops send|list|show|cancel|next|result … (center ops help)']});return;
+    emit({commands:['login <origin> [--name device-name]','connect <origin> --token-file <file>','browser-login <https://site> (sign in once in a visible window for signed-in web materials)','status','registry','demands [--workspace id] [--section id] [--states a,b] [--type article|note] [--since iso] [--search text] [--limit n] [--offset n] [--total]','withdraw --id demandId','personas --pack persona-pack.json [--check]','personas-export --library dir --out file.json','pool-leads [--platform id] [--query text] [--limit n]','pool-add --workspace id --section id --file topics.json --by person|agent [--agent id] [--agent-name name] [--model id] [--model-name name] [--run id] [--locales zh-CN,en] [--dry-run]','store-en --work workId [--revision n]','enqueue-translate --work workId [--revision n]','claim --workspace id [--section id] [--id demandId] [--store-only]','submit <packet.json> [--store-only]','recover [requestId] [--retry]','retry-website --workspace id --request-key key --job-id id','work --agent id --workspace id [--section id] [--id demandId] [--once] [--resume] [--store-only]','ops send|list|show|cancel|next|result … (center ops help)']});return;
   }
   if(command==='browser-login'){
     if(!args[0])throw Error('Usage: center browser-login <https://site>');
@@ -79,10 +79,17 @@ export async function centerCommand(argv,{emit=value=>console.log(JSON.stringify
   }
   if(command==='pool-add'){
     const workspaceId=flag('--workspace'),sectionId=flag('--section'),file=flag('--file');
-    if(!workspaceId||!sectionId||!file)throw Error('Usage: center pool-add --workspace <id> --section <id> --file <topics.json> [--locales zh-CN,en] [--dry-run]');
+    const usage='Usage: center pool-add --workspace <id> --section <id> --file <topics.json> --by person|agent [--agent id] [--agent-name name] [--model id] [--model-name name] [--run id] [--locales zh-CN,en] [--dry-run]';
+    if(!workspaceId||!sectionId||!file)throw Error(usage);
+    // Who places the batch is recorded on every order: a person, or the agent that chose the topics and its model.
+    const by=flag('--by'),dryRun=args.includes('--dry-run');
+    if(!by&&!dryRun)throw Error('Say who places these orders with --by person or --by agent --agent <id> --model <id>. '+usage);
+    if(by==='agent'&&!flag('--agent'))throw Error('--by agent needs --agent <id>. '+usage);
+    const optional=(key,name)=>flag(name)?{[key]:flag(name)}:{};
+    const origin=by?{by,...(by==='agent'?{agentId:flag('--agent'),agentName:flag('--agent-name')||flag('--agent'),...optional('modelId','--model'),...optional('modelName','--model-name'),...optional('runId','--run')}:{}),at:new Date().toISOString()}:undefined;
     const [{fillTopicPool,poolSectionPolicy,poolSummary},{profiles}]=await Promise.all([import('../../../../scripts/rssd-topic-pool.mjs'),import('../../../../scripts/site-config.mjs')]);
     const data=JSON.parse(await readFile(resolve(file),'utf8')),topics=Array.isArray(data)?data:data?.topics,locales=flag('--locales');
-    const results=await fillTopicPool({client,workspaceId,sectionId,topics,policy:poolSectionPolicy(profiles,workspaceId,sectionId),dryRun:args.includes('--dry-run'),...(locales?{requiredLocales:locales.split(',').map(x=>x.trim()).filter(Boolean)}:{})});
+    const results=await fillTopicPool({client,workspaceId,sectionId,topics,policy:poolSectionPolicy(profiles,workspaceId,sectionId),origin,dryRun,...(locales?{requiredLocales:locales.split(',').map(x=>x.trim()).filter(Boolean)}:{})});
     const result={workspaceId,sectionId,summary:poolSummary(results),results};emit(result);return result;
   }
   if(command==='enqueue-translate'){

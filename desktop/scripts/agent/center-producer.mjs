@@ -82,6 +82,14 @@ export function parseCenterResult(text){
   return normalizeNotebookResult(result);
 }
 export function parseCenterEdition(text,context){return notebookEdition(parseCenterResult(text),context);}
+// The order's record of the agent that chose its topic, as a model signature beside the writing agents. An
+// order a person placed, or one that records nobody, adds none.
+export function topicSignature(claim){
+ const origin=claim?.payload?.origin;
+ if(origin?.by!=='agent'||!origin.agentId)return null;
+ return {runId:origin.runId||'topic:'+claim.id,agentId:origin.agentId,agentName:origin.agentName||origin.agentId,modelId:origin.modelId||null,modelName:origin.modelName||null,
+  startedAt:origin.at||claim.createdAt||new Date(0).toISOString(),action:'topic',status:'completed',...(origin.workerId?{device:origin.workerId}:{})};
+}
 // The persona's part of the prompt. A voice only shapes expression, so it comes after the site's and the
 // section's rules and before the order's own request, which is the more specific of the two.
 export function personaVoiceInstructions(snapshot){
@@ -268,7 +276,7 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
         await persistGenerationEvidence({directory,locale,sectionId:claim.sectionId,origin,workspaceId:claim.workspaceId,output,signature,source,agentId,demandId:claim.id,generation:claim.generation,workerId:claim.workerId||claim.payload?.storeOnlyWorkerId});
       }
       if(writingSkills.defaults){const issues=defaults.deliveryIssues(parseCenterResult(output),writingSkills.defaults);if(issues.length)throw Object.assign(Error(issues.join('；')),{code:'writing_delivery_incomplete'});}
-      return parseCenterEdition(output,{source,locale,sectionId:claim.sectionId,signature,origin,workspaceId:claim.workspaceId,...recordContext,strictRegisteredImages:claim.kind==='translate',extraMediaIds:orderMaterials?orderMaterials.receipt.pages.flatMap(page=>page.images.map(image=>image.id)):[]});
+      return parseCenterEdition(output,{source,locale,sectionId:claim.sectionId,signature,topicSignature:topicSignature(claim),origin,workspaceId:claim.workspaceId,...recordContext,strictRegisteredImages:claim.kind==='translate',extraMediaIds:orderMaterials?orderMaterials.receipt.pages.flatMap(page=>page.images.map(image=>image.id)):[]});
     }
     // Preserve the original model output before any image/provider operation.
     const draft=parseCenterResult(output),binding={signature,sectionId:claim.sectionId,sourceHash:protocol.hash(source||null),writingSkillSnapshotHash:writingSkills.snapshotHash,...(verifiedSourceSnapshotHash?{verifiedSourceSnapshotHash,verifiedSourceSelectionHash,verifiedSourceBindingHash}:{})};

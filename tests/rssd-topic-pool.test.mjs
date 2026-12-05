@@ -84,3 +84,16 @@ test('unconfigured signals are an error, not an empty list',async()=>{
  assert.equal((await fetchSignalLeads({limit:2},{load:async()=>loaded})).length,2);
  assert.throws(()=>signalLeads(loaded,{limit:0}),/between 1 and 500/);
 });
+test('a batch records who placed it, and sending it again from another agent is still the same topic',async()=>{
+ const client=center(),origin={by:'agent',agentId:'claude',agentName:'Claude Code',modelId:'claude-opus-5-5',at:'2026-12-05T09:00:00.000Z'};
+ const first=await fillTopicPool({client,...scope,topics:[topic('暹罗猫：叫声与陪伴'),topic('孟加拉猫：活动量',{origin:{by:'person'}})],origin});
+ assert.deepEqual(first.map(r=>r.state),['created','created']);
+ const rows=[...client.rows.values()];
+ assert.deepEqual(rows[0].payload.origin,origin);
+ assert.deepEqual(rows[1].payload.origin,{by:'person'});
+ // The Center adds the device; another agent sends the same list later.
+ rows[0].payload.origin={...origin,workerId:'device-1'};
+ const again=await fillTopicPool({client,...scope,topics:[topic('暹罗猫：叫声与陪伴')],origin:{by:'agent',agentId:'cursor'}});
+ assert.deepEqual(again.map(r=>r.state),['existing']);
+ assert.equal('origin' in poolDemand(topic('缅因猫'),scope),false);
+});

@@ -55,13 +55,14 @@ Center that includes the demand pool change (scholay-rssd/rssd-center#33).
 ```
 rssd center pool-leads --platform douyin --query 猫 --limit 30
 rssd center pool-add --workspace pets --section daily-cat --file topics.json --dry-run
-rssd center pool-add --workspace pets --section daily-cat --file topics.json
+rssd center pool-add --workspace pets --section daily-cat --file topics.json --by agent --agent claude --model claude-opus-5-5
+rssd center pool-add --workspace pets --section daily-cat --file topics.json --by person
 rssd center demands --workspace pets --section daily-cat --states queued --total
 rssd center withdraw --id <queued demandId>
 ```
 
 `topics.json` is an array (or `{"topics":[…]}`) of
-`{title, brief, workType?, topicKey?, lead?, priority?}`. `pool-add` prints one
+`{title, brief, workType?, topicKey?, lead?, priority?, voice?, origin?}`. `pool-add` prints one
 result per topic: `created`, `existing` (queued before), `repeat` (the Center
 says which work or open demand it repeats), `conflict`, or `invalid` (not
 sent). Sending the same file again creates nothing new. A work type must be
@@ -71,6 +72,14 @@ one the section takes. Write each `brief` in the order format of
 `pool-leads` lists hot-board terms the Center has collected. A lead suggests a
 topic; it is not a fact or a source. Copy a lead into a topic's `lead` field
 to record what prompted it.
+
+Every order records who placed it. `--by person` says a person chose the
+topics; `--by agent --agent <id>` names the agent that chose them, with
+`--model <id>`, `--model-name`, `--agent-name` and `--run <id>` when known. A
+live run without `--by` is refused; a dry run may leave it out. A topic's own
+`origin` overrides the batch's. The Center adds the device that placed it.
+When the order is written, an agent's record becomes a `topic` entry in the
+work's model signatures, listed before the agents that wrote it.
 
 ### Persona byline
 

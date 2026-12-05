@@ -69,3 +69,11 @@ test('invalid notebook and uncompleted rows retain the output instead of silentl
  const n=notebook();n.blocks[0].state='placeholder';assert.throws(()=>notebookEdition({notebook:n}),/未完成/);
  assert.throws(()=>notebookEdition({notebook:{version:2}}),/blocks/);
 });
+test('the topic agent is listed once before the writing agents, and the writing signature stays last',()=>{
+ const topic={runId:'topic:d1',agentId:'claude',action:'topic'},write={runId:'w1',agentId:'cursor',action:'write'};
+ const first=notebookEdition({notebook:notebook()},{signature:write,topicSignature:topic,sectionId:'research'});
+ assert.deepEqual(first.metadata.notebook.modelSignatures,[topic,write]);
+ const source={payload:{metadata:{notebook:first.metadata.notebook}}},translate={runId:'t1',agentId:'agy',action:'translate'};
+ const second=notebookEdition({notebook:notebook()},{source,signature:translate,topicSignature:topic,sectionId:'research'});
+ assert.deepEqual(second.metadata.notebook.modelSignatures,[topic,write,translate]);
+});

@@ -9,7 +9,7 @@ import {sectionWorkPolicy} from '../contracts/work-types.mjs';
 import {sectionsForSite} from '../contracts/site-sections.mjs';
 
 export const MAX_POOL_BATCH=1000;
-const KEYS=['title','brief','workType','topicKey','lead','priority','requiredLocales','adaptedFrom','voice'];
+const KEYS=['title','brief','workType','topicKey','lead','priority','requiredLocales','adaptedFrom','voice','origin'];
 
 /** What a section takes, from the site profiles: {workTypes, defaultType, articleCards}. */
 export function poolSectionPolicy(profiles,workspaceId,sectionId){
@@ -22,8 +22,9 @@ export function poolSectionPolicy(profiles,workspaceId,sectionId){
 }
 
 /** The demand of one pool topic. Its identity is its section and normalized title. Without `requiredLocales`
- * it asks for the protocol's default editions, Chinese and English. */
-export function poolDemand(topic,{workspaceId,sectionId,policy,requiredLocales}){
+ * it asks for the protocol's default editions, Chinese and English. `origin` says who placed the batch, a person
+ * or an agent and its model; a topic may state its own. */
+export function poolDemand(topic,{workspaceId,sectionId,policy,requiredLocales,origin}){
  if(!topic||typeof topic!=='object'||Array.isArray(topic))throw Error('A pool topic is an object');
  const unknown=Object.keys(topic).filter(key=>!KEYS.includes(key));if(unknown.length)throw Error('Unknown pool topic field: '+unknown.join(', '));
  if(typeof topic.title!=='string'||!normalizeTitle(topic.title))throw Error('A pool topic needs a title');
@@ -32,10 +33,13 @@ export function poolDemand(topic,{workspaceId,sectionId,policy,requiredLocales})
  const id='pool-'+protocol.hash([workspaceId,sectionId,normalizeTitle(topic.title)]).slice(0,40);
  return protocol.demand({id,workspaceId,sectionId,kind:'write',title:topic.title.trim(),brief:topic.brief.trim(),requiredLocales:topic.requiredLocales||requiredLocales,
   priority:topic.priority??0,...(topic.workType!=null?{workType:topic.workType}:{}),...(topic.adaptedFrom!=null?{adaptedFrom:topic.adaptedFrom}:{}),
-  ...(topic.topicKey!=null?{topicKey:topic.topicKey}:{}),...(topic.lead!=null?{lead:topic.lead}:{}),...(topic.voice!=null?{voice:topic.voice}:{})});
+  ...(topic.topicKey!=null?{topicKey:topic.topicKey}:{}),...(topic.lead!=null?{lead:topic.lead}:{}),...(topic.voice!=null?{voice:topic.voice}:{}),...((topic.origin??origin)!=null?{origin:topic.origin??origin}:{})});
 }
 
-const sameDemand=(row,demand)=>{try{return protocol.canonical(protocol.demand(row.payload))===protocol.canonical(demand);}catch{return false;}};
+// Who placed it is not part of what was asked: the Center adds the device to it, and a batch sent again by
+// another agent is still the same topic.
+const withoutOrigin=demand=>{const {origin,...rest}=demand;return rest;};
+const sameDemand=(row,demand)=>{try{return protocol.canonical(withoutOrigin(protocol.demand(row.payload)))===protocol.canonical(withoutOrigin(demand));}catch{return false;}};
 
 /**
  * Queue `topics` in one section. Returns one result per topic, in order:
@@ -44,14 +48,14 @@ const sameDemand=(row,demand)=>{try{return protocol.canonical(protocol.demand(ro
  * A failure that is none of these stops the batch: what was reported before it stands, and the same list
  * can be sent again.
  */
-export async function fillTopicPool({client,workspaceId,sectionId,topics,policy,requiredLocales,dryRun=false}){
+export async function fillTopicPool({client,workspaceId,sectionId,topics,policy,requiredLocales,origin,dryRun=false}){
  protocol.id(workspaceId,'workspaceId');protocol.id(sectionId,'sectionId');
  if(!Array.isArray(topics)||!topics.length||topics.length>MAX_POOL_BATCH)throw Error('A pool batch has 1 to '+MAX_POOL_BATCH+' topics');
  if(!dryRun&&(!client||typeof client.createDemand!=='function'||typeof client.demands!=='function'))throw Error('A Center client is required');
  const results=[],sent=new Set();
  for(const topic of topics){
   let demand;
-  try{demand=poolDemand(topic,{workspaceId,sectionId,policy,requiredLocales});}
+  try{demand=poolDemand(topic,{workspaceId,sectionId,policy,requiredLocales,origin});}
   catch(error){results.push({state:'invalid',title:typeof topic?.title==='string'?topic.title:null,reason:error.message});continue;}
   const entry={id:demand.id,title:demand.title};
   if(sent.has(demand.id)){results.push({...entry,state:'existing',reason:'listed twice in this batch'});continue;}
