@@ -12,7 +12,7 @@ import {buildWritingDefaultsCatalog, resolveWritingDefaults} from '../contracts/
 const SITES = {
   'scholay-journal': ['https://journals.scholay.com', ['journals', 'submission', 'calls', 'publishing']],
   'scholay-mba': ['https://mba.scholay.com', ['programs', 'exams', 'research', 'doctoral']],
-  'mbti': ['https://mbti.mba', ['types', 'research', 'academia', 'careers']],
+  'mbti': ['https://mbti.scholay.com', ['types', 'research', 'academia', 'careers']],
   'scholay-univ': ['https://univ.scholay.com', ['graduate-schools', 'research', 'admissions', 'degrees']],
 };
 const source = {repository: 'scholay-rssd/rssd', commit: 'a'.repeat(40), files: [{path: 'contracts/writing-defaults.mjs', sha256: 'b'.repeat(64)}]};
