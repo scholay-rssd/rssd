@@ -87,3 +87,12 @@ test('every section that takes notes has the note form, and no other section doe
   assert.equal(Boolean(entry.note),sectionWorkPolicy(s).workTypes.includes('note'),site.spaceId+'/'+s.id);
  }
 });
+test('only Scholay Help product updates are written as the labelled Scholay product article',()=>{
+ const c=fixtureCatalog(),promo=[];
+ for(const w of c.workspaces)for(const s of w.sections)if(s.familyId==='scholay-promo')promo.push(w.workspaceId+'/'+s.id);
+ assert.deepEqual(promo,['scholay-help/updates']);
+ const d=resolveWritingDefaults(c,'scholay-help','updates');
+ assert.deepEqual(d.skills.map(s=>s.id),['rssd-writing-base','rssd-writing-scholay-promo','rssd-domain-scholay-help']);
+ assert.equal(d.images.sourceMode,'source-or-illustration');
+ assert.match(d.skills[1].content,/本文为 Scholay 产品介绍（广告）/);
+});
