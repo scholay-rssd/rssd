@@ -7,12 +7,16 @@
 //
 // A scene is a folder: scenario.json ({session:{sessionId,title,messages}})
 // plus any images its replies show as /api/v1/staging-assets/<scene>/<file>.
+// A scene may instead stage another page ({page:{path,title,shots}}), such as
+// pricing or the journal library: its /api answers come from `api`, responses
+// recorded from the public site and frozen in the scene, and journal covers from
+// the scene's cover-<file> images. Such a scene needs no session.
 import {createHash} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
 import {join,extname,basename} from 'node:path';
 import {RENDER_VIEWPORT} from './web.mjs';
 
-const ORIGIN='https://www.scholay.com';
+const ORIGIN='https://www.scholay.com',COVERS='https://journal.scholay.com';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const SCENE_NAME=/^[a-z0-9][a-z0-9-]{1,63}$/;
 // Anonymous public reads only; anything else under /api is answered locally.
@@ -30,11 +34,18 @@ export async function readScene(dir){
  const file=join(dir,'scenario.json');
  const raw=await readFile(file,'utf8').catch(()=>{throw Error('这台设备没有界面演示场景：'+basename(dir));});
  let scene;try{scene=JSON.parse(raw);}catch{throw Error('界面演示场景不是有效的 JSON：'+basename(dir));}
+ const page=scene?.page;
+ if(page!==undefined){
+  if(!page||typeof page.path!=='string'||!/^\/(?!\/)[^\s]*$/.test(page.path)||typeof page.title!=='string'||!page.title.trim())throw Error('界面演示页面缺少路径或标题：'+basename(dir));
+  if(!Array.isArray(page.shots)||!page.shots.length||page.shots.length>12||page.shots.some(s=>!s||typeof s.anchor!=='string'||!s.anchor.trim()))throw Error('界面演示页面须有 1–12 个截图位置：'+basename(dir));
+ }
+ if(scene?.api!==undefined&&(!Array.isArray(scene.api)||scene.api.some(a=>!a||!/^(GET|POST)$/.test(a.method)||typeof a.path!=='string'||!a.path.startsWith('/'))))throw Error('界面演示的接口数据无效：'+basename(dir));
  const session=scene?.session;
+ if(page&&session===undefined)return {scene,session:null,page,contentHash:hash(raw)};
  if(!session||!/^[A-Za-z0-9-]{3,80}$/.test(String(session.sessionId||''))||typeof session.title!=='string'||!session.title.trim())throw Error('界面演示场景缺少会话编号或标题：'+basename(dir));
  if(!Array.isArray(session.messages)||!session.messages.length||session.messages.length>MAX_MESSAGES)throw Error('界面演示场景须有 1–'+MAX_MESSAGES+' 条消息：'+basename(dir));
  if(!session.messages.some(m=>m.type==='user'))throw Error('界面演示场景没有用户提问：'+basename(dir));
- return {scene,session,contentHash:hash(raw)};
+ return {scene,session,page:page||null,contentHash:hash(raw)};
 }
 
 // What a reader sees: questions and final replies, not thinking or tool calls.
@@ -50,19 +61,28 @@ export function sceneText(session){
 }
 
 // Local answers for the signed-in endpoints the 科研助手 page reads.
-export function sceneApi({session,name,dir,fetchPublic=publicRead}){
+// A recorded answer: same method and path, and the same body when one was recorded.
+export function recordedAnswer(api,{method,url,body}){
+ const path=url.pathname.replace(/^\/api\/v1/,'');
+ const hit=(api||[]).find(a=>a.method===method&&a.path===path&&(a.body==null||a.body===body));
+ return hit?{status:hit.status||200,contentType:'application/json',body:JSON.stringify(hit.json)}:null;
+}
+export function sceneApi({session,name,dir,api=[],fetchPublic=publicRead}){
+ const recorded=request=>recordedAnswer(api,request);
+ if(!session)return async request=>recorded(request)||(request.method==='GET'&&request.url.pathname==='/api/v1/public/umami-config'?{status:200,contentType:'application/json',body:JSON.stringify({code:0,message:'success',data:{enabled:false}})}:null);
  const first=session.messages[0]?.timestamp||new Date(0).toISOString(),last=session.messages.at(-1)?.timestamp||first;
  const user={id:9001,username:'林屿',nickname:'林屿',email:'demo@example.invalid',role:'user',permissions:[]};
  const ok=data=>({status:200,contentType:'application/json',body:JSON.stringify({code:0,message:'success',data})});
  const item={sessionId:session.sessionId,title:session.title,messageCount:session.messages.length,lastAccessedAt:last,createdAt:first,agentCreatedAt:first,agentModifiedAt:last};
  const seen={state:'completed',detail:'',updated_at:last};
- return async({method,url})=>{
+ return async({method,url,body})=>{
   const path=url.pathname.replace(/^\/api\/v1/,'');
   const asset=path.match(/^\/staging-assets\/([^/]+)\/([^/]+)$/);
   if(asset){
    if(asset[1]!==name||!IMAGE_TYPES[extname(asset[2]).toLowerCase()]||asset[2].includes('..'))return {status:404,contentType:'text/plain',body:'not found'};
    return {status:200,contentType:IMAGE_TYPES[extname(asset[2]).toLowerCase()],body:await readFile(join(dir,asset[2]))};
   }
+  const hit=recorded({method,url,body});if(hit)return hit;
   if(method==='GET'&&path==='/public/umami-config')return ok({enabled:false});
   if(method==='GET'&&PUBLIC_READS.some(r=>r.test(path)))return fetchPublic(path+url.search);
   if(method==='GET'&&path==='/user/models')return fetchPublic('/public/models'+url.search);
@@ -105,8 +125,8 @@ function signedInStorage(user){
 
 export async function stageScene(dir,{launch,browserPath,timeoutMs=60000}={}){
  const name=basename(dir);
- const {session,contentHash}=await readScene(dir);
- const answer=sceneApi({session,name,dir});
+ const {scene,session,page:staged,contentHash}=await readScene(dir);
+ const answer=sceneApi({session,name,dir,api:scene.api||[]});
  const executablePath=launch?null:browserPath?await browserPath():await (await import('../../note-cards.mjs')).browserPath();
  let browser;
  if(launch)({browser}=await launch({}));
@@ -114,20 +134,27 @@ export async function stageScene(dir,{launch,browserPath,timeoutMs=60000}={}){
  const context=await browser.newContext({viewport:RENDER_VIEWPORT,deviceScaleFactor:2,locale:'zh-CN',timezoneId:'Asia/Shanghai',colorScheme:'light',serviceWorkers:'block'});
  const unanswered=new Set(),aborted=new Set();
  try{
-  await context.addInitScript(signedInStorage,{id:9001,username:'林屿',nickname:'林屿'});
+  if(session)await context.addInitScript(signedInStorage,{id:9001,username:'林屿',nickname:'林屿'});
   await context.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
    if(url.origin===ORIGIN&&url.pathname.startsWith('/api/')){
-    const hit=await answer({method:request.method(),url});
+    const hit=await answer({method:request.method(),url,body:request.postData()});
     if(hit)return route.fulfill(hit);
     unanswered.add(request.method()+' '+url.pathname);
     return route.fulfill({status:501,contentType:'application/json',body:JSON.stringify({code:501,message:'staging: not scripted',data:null})});
    }
    if(url.origin===ORIGIN&&!url.pathname.startsWith('/umami'))return route.continue();
+   // Journal covers come from the scene folder, never from the cover service.
+   if(url.origin===COVERS&&url.pathname.startsWith('/api/covers/')){
+    const file=join(dir,'cover-'+basename(url.pathname));
+    const bytes=await readFile(file).catch(()=>null);
+    if(bytes&&IMAGE_TYPES[extname(file).toLowerCase()])return route.fulfill({status:200,contentType:IMAGE_TYPES[extname(file).toLowerCase()],body:bytes});
+   }
    aborted.add(url.origin);return route.abort();
   });
   await context.routeWebSocket(/.*/,ws=>{ws.send(JSON.stringify({type:'connected'}));ws.onMessage(m=>{try{if(JSON.parse(String(m)).type==='ping')ws.send(JSON.stringify({type:'pong'}));}catch{}});});
   const page=await context.newPage();page.setDefaultTimeout(30000);
+  if(staged)return await stagePage({page,staged,name,contentHash,timeoutMs,unanswered,aborted});
   const href=ORIGIN+'/claw/'+session.sessionId;
   await page.goto(href,{waitUntil:'networkidle',timeout:timeoutMs});await page.waitForTimeout(2500);
   const tidy=async()=>{
@@ -170,4 +197,29 @@ export async function stageScene(dir,{launch,browserPath,timeoutMs=60000}={}){
   }
   return {url:href,title:session.title+' · Scholay 科研助手界面演示',text:sceneText(session),truncated:false,rendered:true,staged:true,scene:name,signedIn:false,viewport:RENDER_VIEWPORT,deviceScaleFactor:2,dismissed:[],hidden:['[data-rhino-trigger]','[data-rhino-invitation]'],images,capturedAt:new Date().toISOString(),contentHash,unanswered:[...unanswered],aborted:[...aborted]};
  }finally{await context.close().catch(()=>{});await browser?.close();}
+}
+
+// A staged page other than 科研助手: each shot may click a visible text first,
+// then brings a text near the top (or stays at the top) before the screenshot.
+async function stagePage({page,staged,name,contentHash,timeoutMs,unanswered,aborted}){
+ const href=ORIGIN+staged.path;
+ await page.goto(href,{waitUntil:'networkidle',timeout:timeoutMs});await page.waitForTimeout(2500);
+ const tidy=async()=>{
+  for(const label of ['关闭会员领取提示','暂时不看教程']){const b=page.getByRole('button',{name:label,exact:true}).first();if(await b.isVisible().catch(()=>false))await b.click().catch(()=>{});}
+  await page.addStyleTag({content:'[data-rhino-trigger],[data-rhino-invitation]{visibility:hidden!important}'});
+ };
+ await tidy();
+ const images=[];
+ for(const shot of staged.shots){
+  if(shot.click){await page.getByText(shot.click,{exact:true}).first().click();await page.waitForLoadState('networkidle').catch(()=>{});await page.waitForTimeout(1200);}
+  if(shot.scroll){
+   const target=page.getByText(shot.scroll,{exact:true}).first();
+   if(!await target.count())throw Error('界面演示页面找不到位置“'+shot.scroll+'”：'+name);
+   await target.evaluate(el=>{el.scrollIntoView({block:'start'});let p=el.parentElement;while(p&&!(p.scrollHeight>p.clientHeight+4&&/auto|scroll/.test(getComputedStyle(p).overflowY)))p=p.parentElement;(p||document.scrollingElement).scrollBy(0,-120);});
+  }else if(!shot.click)await page.evaluate(()=>{document.scrollingElement.scrollTop=0;document.querySelectorAll('*').forEach(e=>{if(e.scrollHeight>e.clientHeight+4&&/auto|scroll/.test(getComputedStyle(e).overflowY))e.scrollTop=0;});});
+  await page.waitForTimeout(700);await tidy();
+  const bytes=await page.screenshot();images.push({anchor:shot.anchor,bytes,sha256:hash(bytes),capturedAt:new Date().toISOString(),url:page.url()});
+ }
+ const text=(await page.locator('main').first().innerText().catch(()=>'')).replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+ return {url:href,title:staged.title+' · Scholay 界面演示',text,truncated:false,rendered:true,staged:true,scene:name,signedIn:false,viewport:RENDER_VIEWPORT,deviceScaleFactor:2,dismissed:[],hidden:['[data-rhino-trigger]','[data-rhino-invitation]'],images,capturedAt:new Date().toISOString(),contentHash,unanswered:[...unanswered],aborted:[...aborted]};
 }

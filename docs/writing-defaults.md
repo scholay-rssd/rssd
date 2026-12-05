@@ -12,6 +12,11 @@ version requires at least one relevant body image, actual objects for visual and
 animal profiles, and actual calculations for data figures. Historical batch image
 counts do not become global defaults. No fixed article length is imposed.
 
+Scholay content is written only for the Scholay Help site. Its 产品动态 column uses
+`scholay-promo`, the labelled Scholay product article (features, plans and prices,
+task comparisons, release notes); the research-method and resource sites keep
+their own families.
+
 ## Publish a version
 
 After merging and checking out a clean source commit:
