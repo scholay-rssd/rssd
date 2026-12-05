@@ -5,7 +5,7 @@ import {tr} from '../uiText';
 import './article-review-notes.css';
 
 const fields=(notes:InternalNotes={})=>Object.entries(INTERNAL_NOTE_FIELDS).filter(([key])=>notes[key as keyof InternalNotes]?.trim()) as [keyof InternalNotes,string][];
-const actions:Record<string,string>={organize:'整理与写作',complete:'完成文章',revise:'改写',fill:'补全',research:'检索',image:'配图',title:'标题'};
+const actions:Record<string,string>={topic:'选题',write:'写作',translate:'翻译',organize:'整理与写作',complete:'完成文章',revise:'改写',fill:'补全',research:'检索',image:'配图',title:'标题'};
 type Props={articleId:string;version:unknown;cloudRevision?:number};
 
 /** Read-only review metadata. Keep this inspector outside the public article and
