@@ -25,7 +25,7 @@ export function validateSite(input){
   for(const key of ['name','domain','description','author','timezone'])if(typeof input[key]!=='string'||!input[key].trim()||input[key].length>500)throw Error('站点配置缺少 '+key);
   for(const key of ['columns','yearCategories','sourceCategories'])if(!Array.isArray(input[key])||!input[key].length||input[key].some(x=>typeof x!=='string'||!x.trim()||x.length>80||/[\\/\x00-\x1f]/.test(x))||new Set(input[key]).size!==input[key].length)throw Error('站点栏目配置无效');
   if(input.columns.length!==5||!/^#[a-f0-9]{6}$/i.test(input.accent||'')||!['engine','existing'].includes(input.homeMode))throw Error('站点页面配置无效');
-  if(input.themeId!==undefined&&!['academic','journal','docs','encyclopedia','portfolio','personal'].includes(input.themeId))throw Error('未知主题');
+  if(input.themeId!==undefined&&!['academic','journal','docs','encyclopedia','portfolio','personal','sci-hub-email','sci-hub-bond','sci-hub-store','sci-hub-wiki'].includes(input.themeId))throw Error('未知主题');
   if(input.slogan!==undefined&&(typeof input.slogan!=='string'||!input.slogan.trim()||input.slogan.length>200))throw Error('站点 slogan 无效');
   if(input.languages!==undefined&&(!Array.isArray(input.languages)||input.languages[0]!=='zh-CN'||new Set(input.languages).size!==input.languages.length||input.languages.some(x=>!['zh-CN','en'].includes(x))))throw Error('站点文章语言配置无效');
   if(input.publicColumns!==undefined&&(!Array.isArray(input.publicColumns)||!input.publicColumns.length||input.publicColumns.length>30||input.publicColumns.some(x=>typeof x!=='string'||!x.trim()||x.length>80)||new Set(input.publicColumns).size!==input.publicColumns.length))throw Error('公开栏目配置无效');

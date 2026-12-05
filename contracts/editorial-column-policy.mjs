@@ -1,7 +1,17 @@
 // Owner-confirmed column scope; stable IDs are shared with site-sections.
 import {requirePublishSection} from './site-sections.mjs';
 export const COLUMN_POLICY_VERSION='2026-11-04';
+const SCI_HUB_RULES={
+  "portal": "写清这个公开入口页上能看到的域名、按钮和打开后落到哪一页。不写文献文件如何取得。",
+  "guides": "依据站内已经公开的说明页，解释一个具体用法。不补充页面上没有的接口或服务器步骤。",
+  "pages": "只解释站内已经公开的关于、声明或固定说明页，不把页面没有的承诺写成事实。",
+  "notes": "只记录入口页、说明页或导航页已经发生的可见变更。不记录文献获取服务的内部改动。"
+};
 export const COLUMN_RULES={
+  "sci-hub-email": SCI_HUB_RULES,
+  "sci-hub-bond": SCI_HUB_RULES,
+  "sci-hub-store": SCI_HUB_RULES,
+  "sci-hub-wiki": SCI_HUB_RULES,
   "scholay-help": {
     "tutorials": "围绕一个已经提供的 Scholay 功能，写清入口、使用条件、操作步骤以及读者怎样判断操作成功。",
     "demos": "用一份可公开复现的示例材料演示一个研究任务。交代输入、操作、输出和结果的核对方式；使用编排的示例会话时，图注写明界面演示。",

@@ -2,7 +2,17 @@ import {sectionWorkPolicy} from './work-types.mjs';
 // Stable public sections, shared by local writing and publication. Legacy drafts may omit sectionId.
 // A section may also say which work types it takes and whether its long articles get a card page
 // (`workTypes`, `articleCards`; see work-types.mjs). Without them it takes long articles only.
+const SCI_HUB_SECTIONS=[
+  {"id":"portal","name":"镜像入口","defaultMode":"documentation"},
+  {"id":"guides","name":"使用说明","defaultMode":"documentation"},
+  {"id":"pages","name":"页面说明","defaultMode":"documentation"},
+  {"id":"notes","name":"站务记录","defaultMode":"documentation"}
+];
 export const SITE_SECTIONS={
+  "sci-hub-email": SCI_HUB_SECTIONS.map(section=>({...section})),
+  "sci-hub-bond": SCI_HUB_SECTIONS.map(section=>({...section})),
+  "sci-hub-store": SCI_HUB_SECTIONS.map(section=>({...section})),
+  "sci-hub-wiki": SCI_HUB_SECTIONS.map(section=>({...section})),
   "scholay-help": [
     {"id":"tutorials","name":"功能教程","defaultMode":"documentation","articleCards":true},
     {"id":"demos","name":"任务演示","defaultMode":"documentation","workTypes":["article","note"]},

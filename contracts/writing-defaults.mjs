@@ -8,8 +8,8 @@ import {writableSectionsForSite} from './site-sections.mjs';
 import {sectionWorkPolicy} from './work-types.mjs';
 import contract from './writing-defaults-v1.cjs';
 
-export const WRITING_DEFAULTS_VERSION='2026-12-05.1';
-export const WRITING_DOMAIN_IDS=['scholay-help','academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal'];
+export const WRITING_DEFAULTS_VERSION='2026-12-05.2';
+export const WRITING_DOMAIN_IDS=['scholay-help','academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal','sci-hub-email','sci-hub-bond','sci-hub-store','sci-hub-wiki'];
 const elements={
  'scholay-help/tutorials':['读者要完成的功能和适用条件','真实入口与可复现的操作步骤','结果的界面表现及核对方式'],
  'scholay-help/demos':['示例材料的来源、内容和任务目标','从输入到输出的关键操作和界面演示','结果读法与用原材料复核的办法'],
@@ -55,6 +55,12 @@ const elements={
  'personal/product-news':['自有项目的真实更新','版本或里程碑证据','发布状态与使用入口'],
  'personal/reflections':['真实笔记或讨论中的产品问题','设计取舍及依据','作者已有观点'],
  'personal/academic-notes':['已有阅读、研究或实践材料','一个学术问题','材料支持的解释与思考'],
+ ...Object.fromEntries(['sci-hub-email','sci-hub-bond','sci-hub-store','sci-hub-wiki'].flatMap(id=>[
+  [id+'/portal',['这个入口页公开写出的域名','页面上的打开步骤','打开后读者到达的公开页面']],
+  [id+'/guides',['说明页已经写出的任务','页面上的操作顺序','读者可以自行核对的结果']],
+  [id+'/pages',['页面标题和它说明的对象','页面里的范围和限制','读者可以打开的本站链接']],
+  [id+'/notes',['哪一个公开页面变了','变更前后读者能看到的差别','变更日期和仍可打开的页面']],
+ ])),
 };
 const families=JSON.parse(readFileSync(new URL('./writing-column-families.json',import.meta.url)));
 export const WRITING_RULE_SKILL_IDS=['rssd-writing-base','rssd-writing-note',...new Set(Object.values(families).map(id=>'rssd-writing-'+id)),...WRITING_DOMAIN_IDS.map(id=>'rssd-domain-'+id)];
