@@ -8,6 +8,8 @@ const here=dirname(fileURLToPath(import.meta.url));
 const [cmd,...rest]=process.argv.slice(2);
 if(cmd==='writing-defaults'){
  try{const {writingDefaultsCommand}=await import('../../../../scripts/writing-defaults-cli.mjs');if((await writingDefaultsCommand(rest))?.ok===false)process.exitCode=1;}catch(error){console.error(error.message);process.exitCode=1;}
+}else if(cmd==='cards'){
+ try{const {cardsCommand}=await import('../../../../scripts/card-script-cli.mjs');if((await cardsCommand(rest))?.ok===false)process.exitCode=1;}catch(error){console.error(error.message);process.exitCode=1;}
 }else if(cmd==='writing-policy'){
  // Read-only onboarding: no automatic update, runtime lease, auth or workspace writes.
  if(rest.length){console.error('Usage: npm run headless -- writing-policy');process.exitCode=1;}
@@ -35,9 +37,10 @@ const scripts={
  jobs:join(here,'jobs.mjs'),
 };
 if(!cmd||cmd==='-h'||cmd==='--help'||!scripts[cmd]){
- console.log('Usage: npm run headless -- <center|produce|spaces|verify|briefs|queue|recover|agents|flow|jobs|update|writing-policy> ...');
+ console.log('Usage: npm run headless -- <center|produce|spaces|verify|briefs|queue|recover|agents|flow|jobs|update|writing-policy|cards> ...');
  console.log('  center connect|status|registry|demands|withdraw|personas|personas-export|pool-leads|pool-add|store-en|enqueue-translate|claim|submit|recover|work|ops — shared RSSD center production');
  console.log('  writing-policy — read the current project writing protocol; no initialization or mutations');
+ console.log('  cards          — check or draw a work\'s card script (cards check|draw|hash); local only, nothing is published');
  console.log('  jobs <site> list|status <articleId>|resume <articleId>|enqueue <articleId> --confirmed — durable asynchronous publication');
  console.log('  flow <site> configure <policy.json>|enqueue <articleId>|tick|drain|status — opt-in language/link handoff');
  console.log('  update [check|apply|on|off|status] — idle-only private repository updates');
