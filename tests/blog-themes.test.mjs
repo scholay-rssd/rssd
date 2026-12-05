@@ -24,7 +24,7 @@ test('registered presets cover the sites; engine homepages keep published bodies
     const html=await readFile(join(target,'index.html'),'utf8');
     assert.match(html,new RegExp(`data-blog="${preset.id}"`));
     assert.match(html,/href="\/news\/stable-note\/"/);
-    assert.match(html,site.id==='scholay-help'?/class="help-door"/:/class="home-directory"/);
+    assert.match(html,site.id==='scholay-help'?/class="[^"]*\bhelp-group\b/:/class="home-directory"/);
     // Language preference is the only optional script on these static homes.
     assert.doesNotMatch(html.replace(/<script defer(?:=\"\")? src="\/site-language\.js"><\/script>/g,''),/<script[^>]+src=/);
     assert.doesNotMatch(html,/fonts\.googleapis|unpkg|jsdelivr/);
