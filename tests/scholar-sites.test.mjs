@@ -10,7 +10,7 @@ import {buildWritingDefaultsCatalog, resolveWritingDefaults} from '../contracts/
 
 // The four sites added together on 2026-12-06: id, public origin and section IDs.
 const SITES = {
-  'scholay-journal': ['https://journal.scholay.com', ['journals', 'submission', 'calls', 'publishing']],
+  'scholay-journal': ['https://journals.scholay.com', ['journals', 'submission', 'calls', 'publishing']],
   'scholay-mba': ['https://mba.scholay.com', ['programs', 'exams', 'research', 'doctoral']],
   'mbti': ['https://mbti.mba', ['types', 'research', 'academia', 'careers']],
   'scholay-univ': ['https://univ.scholay.com', ['graduate-schools', 'research', 'admissions', 'degrees']],
