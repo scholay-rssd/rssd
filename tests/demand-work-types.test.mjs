@@ -35,3 +35,16 @@ test('a write demand may record the lead that prompted its topic',()=>{
  assert.throws(()=>protocol.demand({...base,lead:{provider:'tikhub',term:'x',observedAt:'2026-11-19',url:'javascript:alert(1)'}}),/lead.url/);
  assert.throws(()=>protocol.demand({...base,kind:'update',source:{workId:'work-1',locale:'zh-CN',revision:1},lead:{provider:'tikhub',term:'x',observedAt:'2026-11-19'}}),/Only a write demand records a lead/);
 });
+test('a demand may record who placed it: a person, or an agent and its model',()=>{
+ const agent={by:'agent',agentId:'claude',agentName:'Claude Code',modelId:'claude-opus-5-5',modelName:'Opus 5.5',runId:'run-1',at:'2026-12-05T18:00:00+09:00',extra:'dropped'};
+ assert.deepEqual(protocol.demand({...base,origin:agent}).origin,{by:'agent',agentId:'claude',agentName:'Claude Code',modelId:'claude-opus-5-5',modelName:'Opus 5.5',runId:'run-1',at:'2026-12-05T09:00:00.000Z'});
+ assert.deepEqual(protocol.demand({...base,origin:{by:'agent',agentId:'agy'}}).origin,{by:'agent',agentId:'agy',agentName:'agy'});
+ assert.deepEqual(protocol.demand({...base,origin:{by:'person',workerId:'device-1'}}).origin,{by:'person',workerId:'device-1'});
+ assert.throws(()=>protocol.demand({...base,origin:{by:'robot'}}),/origin.by/);
+ assert.throws(()=>protocol.demand({...base,origin:{by:'agent'}}),/origin.agentId/);
+ assert.throws(()=>protocol.demand({...base,origin:{by:'person',agentId:'claude'}}),/without agent fields/);
+ assert.throws(()=>protocol.demand({...base,origin:{by:'person',at:'soon'}}),/origin.at/);
+ const translate={...base,kind:'translate',source:{workId:'work-1',locale:'zh-CN',revision:1},origin:{by:'agent',agentId:'codex'}};
+ assert.equal(protocol.demand(translate).origin.agentId,'codex');
+ assert.equal('origin' in protocol.demand(base),false);
+});
