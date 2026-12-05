@@ -39,8 +39,9 @@ test('an app connection is declared in the catalog and implemented by an adapter
 });
 
 test('every writing rule skill the catalog names exists, is named after its folder and has a version; none is left over',()=>{
- const folders=list('contracts/writing-skills');
- assert.deepEqual(folders,[...WRITING_RULE_SKILL_IDS].sort(),'contracts/writing-skills holds exactly the skills the catalog names');
+ // The card skill is checked by contracts/card-script.mjs and joins the catalog with the Center step of the card design.
+ const notInCatalog=['rssd-cards-base'],folders=list('contracts/writing-skills');
+ assert.deepEqual(folders.filter(id=>!notInCatalog.includes(id)),[...WRITING_RULE_SKILL_IDS].sort(),'contracts/writing-skills holds exactly the skills the catalog names');
  for(const id of folders){
   const text=read('contracts/writing-skills/'+id+'/SKILL.md'),fields=header(text);
   assert.ok(fields,id+' starts with a header');assert.equal(fields.name,id,id+' is named after its folder');assert.ok(fields.description,id+' has a description');
