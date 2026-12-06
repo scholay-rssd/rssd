@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm,cp,mkdir} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,cp,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {buildSiteRelease} from '../web/engine/render-site.mjs';
+import {renderLanguagePages} from '../web/engine/language-pages.mjs';
+import {attachGuestbook} from '../web/engine/guestbook-page.mjs';
 import {profiles} from '../scripts/site-config.mjs';
 import {editionArticleId,sourceContentSha256} from '../contracts/language-editions.mjs';
 import {digest} from '../admin/model.mjs';
@@ -124,4 +126,39 @@ test('a build without a language pack keeps the earlier names, and every site ha
  assert.equal(await loadLanguagePack(dir,'metho'),null);
  for(const profile of profiles){const pack=await loadLanguagePack(resolve('.'),profile.id);assert.equal(pack?.siteId,profile.id,'language pack for '+profile.id);assert(pack.locales.en.name&&!/[一-鿿]/.test(JSON.stringify(pack.locales.en)),'English names for '+profile.id);}
  for(const bad of [{version:2,siteId:'metho',locales:{}},{version:1,siteId:'pets',locales:{}},{version:1,siteId:'metho',locales:{'zh-CN':{name:'x'}}},{version:1,siteId:'metho',locales:{en:{name:''}}},{version:1,siteId:'metho',locales:{en:{name:'x',sections:{'Bad Id':'y'}}}},{version:1,siteId:'metho',locales:{en:{name:'x',extra:1}}}])assert.throws(()=>validateLanguagePack(bad,'metho'),/Invalid language pack/);
+});
+
+const shellPage=(origin,route)=>`<!doctype html><html lang="zh-CN"><head><title>页面</title><link rel="canonical" href="${origin}${route}"><meta name="robots" content="index,follow"></head><body><header><a href="/">首页</a></header><main><h1>页面</h1></main><footer>页脚</footer></body></html>`;
+async function customHomeFixture(t,{nativeEnglishHome=false}={}){
+ const dir=await mkdtemp(join(tmpdir(),'rssd-custom-home-hreflang-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const site=profiles.find(x=>x.id==='piggytuck');
+ for(const route of ['/journal/','/archive/',...(nativeEnglishHome?['/en/']:[])]){await mkdir(join(dir,route),{recursive:true});await writeFile(join(dir,route,'index.html'),shellPage(site.origin,route.replace('/journal/','/archive/')));}
+ await writeFile(join(dir,'sitemap.xml'),'<?xml version="1.0"?><sitemapindex></sitemapindex>');await writeFile(join(dir,'seo-manifest.json'),JSON.stringify({pages:{}}));
+ const manifest={homepage:{},hashes:{},byteHashes:{}};
+ await renderLanguagePages({job:{snapshot:{news:[],data:{year:[],history:[]},openSource:{items:[]},permalinks:{}}},target:dir,source:resolve('.'),site,now:'2026-11-30T00:00:00.000Z',manifest});
+ return {dir,site};
+}
+
+test('a custom homepage pairs its English directory with the canonical /archive/ in both directions',async t=>{
+ const {dir,site}=await customHomeFixture(t);
+ const en=await readFile(join(dir,'en/index.html'),'utf8'),archive=await readFile(join(dir,'archive/index.html'),'utf8');
+ assert.match(en,new RegExp(`hreflang="zh-CN" href="${site.origin}/archive/"`));assert.doesNotMatch(en,/\/journal\/"/);
+ assert.match(archive,new RegExp(`hreflang="en" href="${site.origin}/en/"`));assert.match(archive,new RegExp(`hreflang="zh-CN" href="${site.origin}/archive/"`));
+ assert.doesNotMatch(archive,/language-switch/);
+});
+
+test('with a native English home, /archive/ pairs with /en/archive/ and the English journal claims no Chinese page',async t=>{
+ const {dir,site}=await customHomeFixture(t,{nativeEnglishHome:true});
+ const journal=await readFile(join(dir,'en/journal/index.html'),'utf8'),archive=await readFile(join(dir,'archive/index.html'),'utf8');
+ assert.doesNotMatch(journal,/hreflang="zh-CN"/);
+ assert.match(archive,new RegExp(`hreflang="en" href="${site.origin}/en/archive/"`));
+});
+
+test('the standalone guestbook names itself as canonical',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'rssd-guestbook-canonical-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const site=profiles.find(x=>x.id==='scholay-today');
+ await attachGuestbook({target:dir,site,manifest:{hashes:{}}});
+ const html=await readFile(join(dir,'guestbook/index.html'),'utf8');
+ assert.match(html,new RegExp(`<link rel="canonical" href="${site.origin}/guestbook/">`));assert.equal(html.match(/rel="canonical"/g).length,1);
+ assert.match(html,/name="robots" content="noindex,follow"/);
 });
