@@ -1,7 +1,7 @@
 // Resolve only the author's configured workspace skill files. Their complete
 // contents are frozen in a private per-claim snapshot, never public output.
 import {readFile,realpath,lstat,access} from 'node:fs/promises';
-import {dirname,join,resolve,sep} from 'node:path';
+import {dirname,isAbsolute,join,resolve,sep} from 'node:path';
 import {createHash} from 'node:crypto';
 import {profiles} from '../../../scripts/site-config.mjs';
 import {sectionsForSite} from '../../../contracts/site-sections.mjs';
@@ -64,7 +64,7 @@ export function centerSkillIds(scope){
 async function workspaceFor({home,scope,env}){
  const data=resolve(env.SCHOLAY_GLOBAL_APP_DATA||dirname(home));let path;
  const preference=scope.siteId==='scholay-today'?join(data,'editorial-workspace.json'):join(data,'spaces',scope.workspaceId,'editorial-workspace.json');
- try{const ref=await readJson(preference);if(typeof ref.path!=='string'||!ref.path.startsWith('/'))throw Error('invalid');path=ref.path;}
+ try{const ref=await readJson(preference);if(typeof ref.path!=='string'||!isAbsolute(ref.path))throw Error('invalid');path=ref.path;}
  catch(error){
   // Linux headless workspaces are explicitly configured; never fall back to
   // another site's workspace or a generic template when a binding is absent.

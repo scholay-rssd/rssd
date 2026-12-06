@@ -128,7 +128,12 @@ export function centerWritingPrompt({claim,locale,source,writingPolicy,writingSk
   '选题：'+claim.title+'\n要求：'+(orderMaterials?orderMaterials.brief:claim.payload.brief),
   ...(orderMaterials?[orderMaterials.prompt]:[]),
   ...(verifiedSourcePrompt?[verifiedSourcePrompt]:[]),
-  '从实际来源与读者问题出发选择结构和篇幅，优先解释材料中可核实的事实、方法与结果；不要为凑结构反复虚构人物、对话和场景，也不要把文章机械写成长清单。需要算例或示意时须与来源及任务相符，清楚区分示意和真实发生的事情；没有必要或依据时可以不编例子。',
+  ...(claim.kind==='translate'?[
+    '这是已有中文作品的英文续写。只依据下面冻结的中文原稿翻译或改写为英文；不要重新检索 PubMed、Cochrane、官网或其他外网材料，也不要因外网失败改写事实。网络错误、抓取中断或工具失败时，仍须只根据冻结原稿完成英文交稿，禁止用进度说明、错误信息或散文代替最终 JSON。',
+    '不要改写中文版。英文保留原稿事实、结构、来源编号与图片链接；无法从原稿确定的内容写入对应行的 verification，不要编造。',
+  ]:[
+    '从实际来源与读者问题出发选择结构和篇幅，优先解释材料中可核实的事实、方法与结果；不要为凑结构反复虚构人物、对话和场景，也不要把文章机械写成长清单。需要算例或示意时须与来源及任务相符，清楚区分示意和真实发生的事情；没有必要或依据时可以不编例子。',
+  ]),
   '本次只生成 '+locale+' 一种语言的完整正文和摘要。若需求包含多种语言，程序会分别运行并提交；本次 JSON 不要附带其他语言的完整版本。来源名称、专有名词和必要术语可以保留原文。',
   source?'以下是待翻译或更新的原稿资料，保留事实、结构、来源及图片链接：\n'+JSON.stringify(source.payload):'这是原创写作任务，请核实所用来源；无法完成时说明原因，不编造。',
   ...(imageTranslationInstructions?[imageTranslationInstructions]:[]),
