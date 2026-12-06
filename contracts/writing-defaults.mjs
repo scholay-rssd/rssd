@@ -8,7 +8,7 @@ import {writableSectionsForSite} from './site-sections.mjs';
 import {sectionWorkPolicy} from './work-types.mjs';
 import contract from './writing-defaults-v1.cjs';
 
-export const WRITING_DEFAULTS_VERSION='2026-12-06.3';
+export const WRITING_DEFAULTS_VERSION='2026-12-06.4';
 export const WRITING_DOMAIN_IDS=['scholay-help','academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal','scholay-journal','scholay-mba','mbti','scholay-univ','scholay-med'];
 const elements={
  'scholay-med/popular':['一个常见疾病、检查或用药问题','有共识的结论及其指南或权威机构出处','何时需要就医的提示'],
