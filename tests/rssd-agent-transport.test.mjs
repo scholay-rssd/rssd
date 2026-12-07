@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {formatAcpProcessExit,parseCenterEdition,produceCenterEdition,redactAcpText} from '../desktop/scripts/agent/center-producer.mjs';
+import {REFUSED_TOOL_RETRIES,formatAcpProcessExit,parseCenterEdition,produceCenterEdition,redactAcpText,refusedToolLabel,refusedToolPrompt} from '../desktop/scripts/agent/center-producer.mjs';
 import {AgentRegistry,packageCommand} from '../desktop/scripts/agent/agent-registry.mjs';
 import {editorialContract} from '../scripts/rssd-editorial-contract.mjs';
 const mountedSkills={snapshotHash:'a'.repeat(64),skills:[{id:'site-writing',version:'fixture-v1',contentHash:'b'.repeat(64),content:'Fixture domain rules'}]};
@@ -163,4 +163,51 @@ test('an agent with a required session mode is switched into it before the promp
  await assert.rejects(run(false),/不提供只读会话模式 ask/);
  const grok=(await new AgentRegistry(join(directory,'agents.json')).definitions()).find(a=>a.id==='grok');
  assert.deepEqual([grok.args,grok.sessionMode],[['agent','stdio'],'ask']);
+});
+
+test('a turn that a refused tool call cancelled is continued in the same session, a few times at most',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'rssd-acp-refused-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+ const script=join(directory,'refusing.cjs'),log=join(directory,'prompts.jsonl');
+ // Like Grok Build: a refused tool call ends the whole turn as cancelled.
+ await writeFile(script,`
+ const fs=require('node:fs'),{createInterface}=require('node:readline');const mode=process.argv[2];let prompts=0,prompt;
+ const send=x=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...x})+'\\n');
+ const say=text=>send({method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}}});
+ createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);
+ if(m.method==='initialize')send({id:m.id,result:{protocolVersion:1}});
+ if(m.method==='session/new')send({id:m.id,result:{sessionId:'s'}});
+ if(m.method==='session/prompt'){prompt=m;prompts++;fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(m.params.prompt[0].text)+'\\n');
+  if(mode==='plain'){send({id:m.id,result:{stopReason:'cancelled'}});return;}
+  if(mode==='always'||prompts===1){say('Checking existing works first. ');send({id:900+prompts,method:'session/request_permission',params:{sessionId:'s',toolCall:{kind:'other',title:'RSSD Center__rssd_works'},options:[{kind:'allow_once',optionId:'yes'},{kind:'reject_once',optionId:'no'}]}});return;}
+  const value={notebook:{version:2,kind:'article',title:'Fixture',skills:[],fields:{},sources:[],blocks:[{id:'body',type:'paragraph',state:'ready',text:'Body written after the refusal',sourceIds:[]}]},metadata:{}};
+  say(JSON.stringify(value));send({id:m.id,result:{stopReason:'end_turn'}});}
+ if(m.result&&m.id>900){if(m.result.outcome.outcome!=='cancelled')throw Error('connector allowed');send({id:prompt.id,result:{stopReason:'cancelled'}});}
+ });
+ `);
+ const run=async(mode,events=[])=>{await rm(log,{force:true});return produceCenterEdition({directory,agentId:'fixture',locale:'en',onEvent:event=>events.push(event),claim:{title:'Synthetic',payload:{brief:'',policy:{}}},writingPolicy:{version:'v',instructions:'i'}},{registry:{launch:async()=>({command:process.execPath,args:[script,mode],env:{}})},skillSnapshot:fakeSkillSnapshot,timeoutMs:10000});};
+ const prompts=async()=>(await readFile(log,'utf8')).trim().split('\n').map(line=>JSON.parse(line));
+
+ const events=[];
+ assert.match((await run('once',events)).bodyMarkdown,/Body written after the refusal/);
+ const [writing,followUp,...rest]=await prompts();
+ assert.equal(rest.length,0);
+ assert.match(writing,/连接器、MCP 和其他工具的调用会被拒绝/);
+ assert.match(followUp,/RSSD Center__rssd_works/);assert.match(followUp,/从头完整输出/);
+ assert.deepEqual(events.filter(e=>e.type==='tool_refused'),[{type:'tool_refused',tools:['RSSD Center__rssd_works'],retry:1}]);
+ assert.doesNotMatch(await readFile(join(directory,'en.agent-output.txt'),'utf8'),/Checking existing works/);
+
+ await assert.rejects(run('always'),/^Error: 智能体已停止：本单不可用的工具 RSSD Center__rssd_works$/);
+ assert.equal((await prompts()).length,1+REFUSED_TOOL_RETRIES);
+
+ await assert.rejects(run('plain'),error=>error.message==='智能体已停止');
+ assert.equal((await prompts()).length,1);
+});
+
+test('refused tools are named briefly and without secrets in the follow-up',()=>{
+ assert.equal(refusedToolLabel({kind:'other',title:'RSSD Center__rssd_works'}),'RSSD Center__rssd_works');
+ assert.equal(refusedToolLabel({kind:'execute'}),'execute');
+ assert.equal(refusedToolLabel({}),'未命名工具');
+ assert.doesNotMatch(refusedToolLabel({title:'curl -H "Authorization: Bearer abc.def" https://example.org'}),/abc\.def/);
+ assert.ok(refusedToolLabel({title:'x'.repeat(500)}).length<=120);
+ assert.match(refusedToolPrompt(['a','b']),/（a、b）/);
 });
