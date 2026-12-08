@@ -22,11 +22,31 @@ test('flat JSON and the legacy envelope retain identical notebook content; malfo
  const legacy={notebook:n,summary};assert.equal(normalizeNotebookResult(legacy),legacy);
  assert.deepEqual(parseCenterResult(JSON.stringify(legacy)),legacy);
  assert.throws(()=>parseCenterResult(JSON.stringify({notebook:n})+',"summary":"outside"}'),/完整的文章 JSON/);
- assert.throws(()=>parseCenterResult(JSON.stringify(flat)+'\n'+JSON.stringify(flat)),/完整的文章 JSON/);
+ assert.deepEqual(parseCenterResult(JSON.stringify(flat)+'\n'+JSON.stringify(flat)),normalized);
  assert.deepEqual(parseCenterResult(JSON.stringify(flat)+'}'),normalized);
  assert.deepEqual(parseCenterResult(JSON.stringify(flat)+'\n}\n}'),normalized);
  assert.throws(()=>parseCenterResult(JSON.stringify(flat)+'}}}'),/完整的文章 JSON/);
  assert.throws(()=>parseCenterResult(JSON.stringify(flat)+'} done'),/完整的文章 JSON/);
+});
+test('a reply holding earlier copies of the answer, as a retried model call leaves them, is read from its last copy',()=>{
+ const final={...draft(),title:'Final copy'},earlier={...draft(),title:'Earlier copy'},expected=normalizeNotebookResult(final);
+ // A copy cut off where a stalled stream stopped: inside the body text.
+ const text=v=>JSON.stringify(v),cut=v=>text(v).slice(0,text(v).indexOf('甲乙丙')+2);
+ assert.deepEqual(parseCenterResult(text(earlier)+text(final)),expected);
+ assert.deepEqual(parseCenterResult('我先核对资料。'+cut(earlier)+text(final)),expected);
+ assert.deepEqual(parseCenterResult(text(earlier)+'\n原稿是中文稿，我再核对一遍。\n'+cut(earlier)+'\n'+text(final)+'\n}'),expected);
+ // In the older envelope the copy's own object counts, not the notebook inside it.
+ const {summary,...n}=final,legacy={notebook:n,summary};
+ assert.deepEqual(parseCenterResult(cut({notebook:earlier})+text(legacy)),legacy);
+ // A fenced last copy needs its closing fence.
+ assert.deepEqual(parseCenterResult(cut(earlier)+'\n```json\n'+text(final)+'\n```'),expected);
+ assert.throws(()=>parseCenterResult(cut(earlier)+'\n```json\n'+text(final)),/完整的文章 JSON/);
+ // Still refused: a last copy cut off, prose after the last copy, a last object that is no article, and a single
+ // article after a plain preface longer than the bound (no earlier copy, so the preface rules apply).
+ assert.throws(()=>parseCenterResult(text(earlier)+cut(final)),/完整的文章 JSON/);
+ assert.throws(()=>parseCenterResult(text(earlier)+text(final)+'\n以上是最终稿。'),/完整的文章 JSON/);
+ assert.throws(()=>parseCenterResult(text(final)+'{"version":"1.0"}'),/完整的文章 JSON/);
+ assert.throws(()=>parseCenterResult('说明'.repeat(2100)+text(final)),/完整的文章 JSON/);
 });
 test('only the new baseline requests flat output; legacy and image-plan contracts retain their formats',()=>{
  const b=baseline(),context=rules.compose(b,{bodyLength}),skills={skills:b.skills,snapshotHash:'c'.repeat(64),defaults:context};

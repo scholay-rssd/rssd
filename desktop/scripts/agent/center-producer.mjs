@@ -141,6 +141,10 @@ export function repairInlineQuotes(text,limit=400){
     catch(error){
       const at=Number(String(error.message).match(/position (\d+)/)?.[1]);
       if(!Number.isInteger(at)||count>=limit)throw error;
+      // Text after a complete object is no stray quote: repairing there would read the next object, or prose,
+      // into this one under a key mixed from both.
+      let closed=false;try{JSON.parse(s.slice(0,at));closed=true;}catch{}
+      if(closed)throw error;
       // Walk back to the nearest unescaped quote that sits in prose (a CJK,
       // full-width or word character beside it); skip at most two structural quotes.
       let q=at,tries=0;
@@ -155,7 +159,7 @@ export function repairInlineQuotes(text,limit=400){
   }
 }
 // Agents sometimes close the object once too often. Drop at most two stray closing braces at the very
-// end; any other trailing text, or a second object, still fails.
+// end; any other trailing text still fails.
 function parseWithStrayBraces(clean){
   try{return JSON.parse(clean);}catch(error){
     let rest=clean;
@@ -166,21 +170,48 @@ function parseWithStrayBraces(clean){
     throw error;
   }
 }
+// The opening of an article object: the flat notebook the writer is asked for (NOTEBOOK_V2_FLAT_OUTPUT), or the
+// older envelope around it.
+const ARTICLE_OPENING=/\{\s*"(?:version|notebook)"\s*:/g;
+// A retried model call can leave copies of the answer in front of the answer. Grok Build retries a call whose stream
+// stalls; the model writes the answer again from the start, and what it had already streamed stays in the reply.
+// The reply then holds one or more earlier copies, cut off or complete, and ends with the last one. The first opening
+// from which the rest of the reply parses is the outermost object of that last copy (an opening inside it comes
+// later); when it is the reply's first opening, there was no earlier copy and nothing is set aside here. A copy is
+// parsed strictly, stray braces aside: quotes are not repaired, so text of an earlier copy is never read into it.
+function lastArticleCopy(raw){
+  const openings=[...raw.matchAll(ARTICLE_OPENING)].map(match=>match.index);
+  for(const [i,at] of openings.entries()){
+    let clean=raw.slice(at).trim();
+    if(/```(?:json)?\s*$/i.test(raw.slice(0,at))){if(!/```\s*$/.test(clean))continue;clean=clean.replace(/\s*```\s*$/,'');}
+    let value;try{value=parseWithStrayBraces(clean);}catch{continue;}
+    const result=normalizeNotebookResult(value);
+    return i>0&&result?.notebook&&typeof result.notebook==='object'?result:null;
+  }
+  return null;
+}
 export function parseCenterResult(text){
   // Some ACP agents send progress and diagnostics as message chunks before
-  // the final JSON. Retain the full stream on disk and accept only one complete
-  // JSON object after a bounded plain-text preface, with no trailing prose.
+  // the final JSON. Retain the full stream on disk and accept one complete
+  // JSON object after a bounded plain-text preface, or after earlier copies
+  // of the answer (lastArticleCopy), with no trailing prose.
   const raw=String(text).trim(),start=raw.indexOf('{');
-  let result;
+  let body=null;
   try{
     if(start<0||start>4096)throw Error('Missing final object');
     const preface=raw.slice(0,start),fenced=/```(?:json)?\s*$/i.test(preface);
     if(preface.includes('}')||/```/.test(fenced?preface.replace(/```(?:json)?\s*$/i,''):preface))throw Error('Unexpected preface');
     let clean=raw.slice(start).trim();
     if(fenced){if(!/```\s*$/.test(clean))throw Error('Unclosed fence');clean=clean.replace(/\s*```\s*$/,'');}
-    try{result=parseWithStrayBraces(clean);}catch(error){result=JSON.parse(repairInlineQuotes(clean).text);}
-  }catch{throw Error('智能体没有返回完整的文章 JSON；输出已保留，可修正后提交');}
-  return normalizeNotebookResult(result);
+    body=clean;
+    return normalizeNotebookResult(parseWithStrayBraces(clean));
+  }catch{}
+  // Copies come before quote repair: repairing across the seam of two copies can read them as one object, its
+  // keys mixed from both.
+  const copy=lastArticleCopy(raw);
+  if(copy)return copy;
+  if(body!==null)try{return normalizeNotebookResult(JSON.parse(repairInlineQuotes(body).text));}catch{}
+  throw Error('智能体没有返回完整的文章 JSON；输出已保留，可修正后提交');
 }
 export function parseCenterEdition(text,context){return notebookEdition(parseCenterResult(text),context);}
 // The order's record of the agent that chose its topic, as a model signature beside the writing agents. An
