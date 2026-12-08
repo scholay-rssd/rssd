@@ -69,6 +69,48 @@ export function refusedToolLabel(toolCall){
 export function refusedToolPrompt(tools){
   return '刚才调用的工具（'+tools.join('、')+'）在本单不可用，调用已被拒绝，本单没有取消。本单只批准读取、搜索和抓取网页的工具；不要再调用连接器、MCP 或其他工具。请继续完成本单，从头完整输出最终结果，格式和要求不变。';
 }
+// The writer reads the web but cannot download or register files, and its fetch tool returns no pixels. Told only
+// that pictures must be "已经导入并与本篇绑定" with "真实文件、可解码内容" (rssd-writing-base), writers, Grok
+// Build among them, conclude they cannot add one and leave it out or draw a code block instead.
+export const CENTER_IMAGE_IMPORT_INSTRUCTIONS='正文图片由设备导入。image.text 填图片文件本身的公开直接地址（PNG、JPEG、WebP；SVG 和 GIF 由设备转成 PNG），不填图片所在网页的地址；本单已登记的 /api/rssd/v1/media/<id>/raw 照常使用。交稿后设备下载每张图、核对文件并登记到本篇；写作规则里的“已经导入并与本篇绑定”“真实文件、可解码内容”由这一步完成，你不需要自己下载、导入或登记，也不需要看到像素。alt 和图题依据图片所在页面的图说、文件名和上下文写，不描写没有依据的画面细节。代码块、表格和文字示意不是图片，栏目要求的图片张数只数 image 块。图注按交付检查逐字核对，链接之后不加句号或其他文字。';
+// After the writing turn the producer checks the output the way the rest of the pipeline will: one complete JSON
+// object that meets the claim's frozen delivery rules (contracts/writing-defaults-v1.cjs). What fails goes back to
+// the writer in the same session with the exact findings, up to DELIVERY_REPAIR_TURNS times; only the last turn's
+// output counts. A missing body picture or a full stop after a caption's link would otherwise cost a whole new run.
+export const DELIVERY_REPAIR_TURNS=2;
+function jsonProblem(output){
+  const raw=String(output||'').trim(),start=raw.indexOf('{');
+  if(start<0)return '回复里没有 JSON 对象';
+  const body=raw.slice(start);
+  try{JSON.parse(body);}catch(error){
+    const at=Number(String(error.message).match(/position (\d+)/)?.[1]);
+    return Number.isInteger(at)?'对象第 '+at+' 个字符附近无法解析：…'+body.slice(Math.max(0,at-40),at+40).replace(/\s+/g,' ')+'…':'对象无法解析';
+  }
+  return '对象前后有多余的文字或围栏';
+}
+/** What the producer would refuse in an output: {parsed, notebook, issues}. */
+export function centerOutputProblems(output,writingDefaults){
+  let result;
+  try{result=parseCenterResult(output);}catch{return {parsed:false,notebook:null,issues:['结果不是一个完整的 JSON 对象（'+jsonProblem(output)+'）']};}
+  return {parsed:true,notebook:result?.notebook||null,issues:writingDefaults?defaults.deliveryIssues(result,writingDefaults):[]};
+}
+export function deliveryRepairPrompt({issues,notebook=null,locale,source=null,images=null}){
+  const blocks=Array.isArray(notebook?.blocks)?notebook.blocks:[];
+  // A caption finding names its picture; show the caption as written, so the writer sees what to change.
+  const findings=issues.map((issue,i)=>{
+    const id=/图注/.test(issue)&&issue.match(/：([^：\s]+)$/)?.[1];
+    const caption=id&&blocks.find(b=>b?.type==='annotation'&&b.role==='caption'&&b.targetId===id&&typeof b.text==='string')?.text;
+    return (i+1)+'. '+issue+(caption?'。现在的图注是：'+caption.trim().replace(/\s+/g,' ').slice(0,300):'');
+  });
+  const english=!String(locale||'').startsWith('zh'),pictures=issues.some(issue=>/图片|图注|alt/.test(issue));
+  const guidance=pictures?[
+    source?'图片：沿用原稿的图片，按原稿顺序使用原稿 image 块的同一地址，alt 和图注写成本语言。'
+      :'图片：正文图片是 image 块，text 填你实际读到的图片文件本身的公开直接地址（PNG、JPEG、WebP；SVG 和 GIF 由设备转成 PNG），不填网页地址，不编造地址。设备在交稿前下载、核对并登记每张图，你不需要自己导入、登记或看到像素；alt 和图题依据图片所在页面的图说、文件名和上下文写。代码块、表格和文字示意不算图片。',
+    '每张图后面紧跟一个 annotation 行：role=caption，targetId 为该图的 id。',
+    '图注恰好写成“'+(english?'Title. Creator, [Source](该图的出处页)，可加前缀 Figure: ':'图：一句图题。作者或机构，[来源名称](该图的出处页)')+'”：图题一句，以句号结束；链接之后不加句号或任何文字；不写许可、说明或引用标号。'+(images?.sourceMode==='actual-object'?'本栏需要读者看到真实对象，每条图注都要有作者或机构和来源链接，示意图和生成图不能代替。':''),
+  ]:[];
+  return ['上一条回复没有通过交稿检查，本单尚未完成，也没有取消。检查结果：\n'+findings.join('\n'),...guidance,'请在本会话里改正以上各项，其余内容和要求不变，然后从头完整输出最终 JSON 对象；不要只输出改动的部分，也不要附加说明。'].join('\n\n');
+}
 // Some writers put plain ASCII quotes inside Chinese prose ("…") without
 // escaping them, which ends the JSON string early. The saved output and its
 // generation proof stay untouched; when reading, each such stray quote is
@@ -179,6 +221,7 @@ export function centerWritingPrompt({claim,locale,source,writingPolicy,writingSk
   source?'以下是待翻译或更新的原稿资料，保留事实、结构、来源及图片链接：\n'+JSON.stringify(source.payload):'这是原创写作任务，请核实所用来源；无法完成时说明原因，不编造。',
   ...(imageTranslationInstructions?[imageTranslationInstructions]:[]),
   ...(verifiedBibliographyInstructions?[verifiedBibliographyInstructions]:[]),
+  ...(!imagePlan&&!source?[CENTER_IMAGE_IMPORT_INSTRUCTIONS]:[]),
   outputForRecordKind(imagePlan?CENTER_IMAGE_PLAN_OUTPUT:writingSkills.defaults?.baseline.delivery?.format==='notebook-v2-flat'?NOTEBOOK_V2_FLAT_OUTPUT:CENTER_NOTEBOOK_OUTPUT,centerRecordContext({claim,source,writingSkills}).recordKind,{workspaceId:claim.workspaceId}),
  ].join('\n\n');
 }
@@ -341,15 +384,29 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
     const result=await promptTurn(prompt);
     phase='complete';
     if(result.stopReason==='cancelled')throw stopped();
+    // Each refused attempt is kept beside the final output as <locale>.agent-output.attempt-<n>.txt.
+    let problems=imagePlan?null:centerOutputProblems(output,writingSkills.defaults),parsedOnce=Boolean(problems?.parsed);
+    for(let turn=1;problems?.issues.length&&turn<=DELIVERY_REPAIR_TURNS;turn++){
+      await writeFile(join(directory,locale+'.agent-output.attempt-'+turn+'.txt'),output,{mode:0o600});
+      onEvent({type:'delivery_repair',locale,turn,issues:problems.issues});
+      phase='session/repair';const repair=deliveryRepairPrompt({issues:problems.issues,notebook:problems.notebook,locale,source,images:writingSkills.defaults?.images});output='';
+      const reply=await promptTurn(repair);
+      phase='complete';
+      if(reply.stopReason==='cancelled')throw stopped();
+      problems=centerOutputProblems(output,writingSkills.defaults);parsedOnce||=problems.parsed;
+    }
     const signature={runId,agentId,agentName:launch.agent?.name||agentId,startedAt,completedAt:new Date().toISOString(),action:claim.kind||'write',status:'completed',modelId,modelName,writingSkillSnapshotHash:writingSkills.snapshotHash,writingSkills:writingSkills.skills.map(({id,version,contentHash})=>({id,version,contentHash})),...(writingSkills.defaults?{writingDefaults:{version:writingSkills.defaults.baseline.version,baselineHash:writingSkills.defaults.baselineHash,catalogHash:writingSkills.defaults.baseline.catalogHash,sourceCommit:writingSkills.defaults.baseline.source.commit,adjustmentHash:defaults.hash(writingSkills.defaults.adjustment),adjustmentOrigin:writingSkills.defaults.adjustment.origin,...(writingSkills.defaults.adjustment.images?{imageAdjustment:writingSkills.defaults.adjustment.images}:{}),...(writingSkills.defaults.adjustment.bodyLength?{bodyLengthAdjustment:writingSkills.defaults.adjustment.bodyLength}:{})}}:{})};
     await writeFile(join(directory,locale+'.agent-output.txt'),output,{mode:0o600});
     if(!imagePlan){
-      // Record the proof first, so a formatting slip never makes the output unrecoverable.
+      // Generation evidence is recorded for an output the producer accepts, and for one that never parsed in
+      // this session, so a formatting slip stays recoverable. An output that still breaks the frozen delivery
+      // rules, or that a repair turn left unparseable, gets none: --resume sets it aside and the same generation
+      // writes the locale again (rssd#196, docs/writing-defaults.md).
+      if(problems.issues.length&&parsedOnce)throw Object.assign(Error(problems.issues.join('；')),{code:'writing_delivery_incomplete'});
       if(origin&&claim?.workspaceId){
         const {persistGenerationEvidence}=await import('../../../scripts/rssd-center-generation-evidence.mjs');
         await persistGenerationEvidence({directory,locale,sectionId:claim.sectionId,origin,workspaceId:claim.workspaceId,output,signature,source,agentId,demandId:claim.id,generation:claim.generation,workerId:claim.workerId||claim.payload?.storeOnlyWorkerId});
       }
-      if(writingSkills.defaults){const issues=defaults.deliveryIssues(parseCenterResult(output),writingSkills.defaults);if(issues.length)throw Object.assign(Error(issues.join('；')),{code:'writing_delivery_incomplete'});}
       return parseCenterEdition(output,{source,locale,sectionId:claim.sectionId,signature,topicSignature:topicSignature(claim),origin,workspaceId:claim.workspaceId,...recordContext,strictRegisteredImages:claim.kind==='translate',extraMediaIds:orderMaterials?orderMaterials.receipt.pages.flatMap(page=>page.images.map(image=>image.id)):[]});
     }
     // Preserve the original model output before any image/provider operation.

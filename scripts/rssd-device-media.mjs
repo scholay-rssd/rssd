@@ -10,13 +10,44 @@ const key=(origin,workspaceId,id)=>p.hash([origin,workspaceId,id]);
 async function json(file){try{return JSON.parse(await readFile(file,'utf8'));}catch(error){if(error.code==='ENOENT')return null;throw error;}}
 async function save(file,value){await mkdir(dirname(file),{recursive:true,mode:0o700});const temp=file+'.'+randomUUID();await writeFile(temp,JSON.stringify(value),{mode:0o600});await rename(temp,file);}
 async function orderMaterialMediaIds(directory){const receipt=directory?await json(join(directory,'order-materials.json')):null;return (receipt?.pages||[]).flatMap(page=>(page.images||[]).map(image=>image.id));}
-export async function stageMedia({directory,origin,workspaceId,bytes,name='image'}){
+// The Center keeps PNG, JPEG and WebP only (contracts/rssd-media.cjs). A public picture the writer chose in
+// another format a browser shows, such as an icon's SVG, a GIF thumbnail or an AVIF photo, is converted once,
+// here, before it is staged: SVG and GIF become PNG, AVIF/HEIF and TIFF become WebP. An SVG is drawn on white
+// at no less than 512 px on its long side, so a 24 px icon stays legible; an animated GIF keeps its first frame.
+// The media record names the original format. Bytes the contract refuses that are none of these, an HTML page
+// among them, are refused as before. The Center's own check is unchanged.
+const CONVERTED={svg:'png',gif:'png',heif:'webp',tiff:'webp'},PIXELS=64000000;
+export async function importableImage(bytes){
+ try{m.imageManifest(bytes);return {bytes,convertedFrom:null};}catch(refused){
+  if(!Buffer.isBuffer(bytes)||bytes.length>m.MAX_BYTES)throw refused;
+  const sharp=(await import('sharp')).default;
+  let meta;try{meta=await sharp(bytes,{limitInputPixels:PIXELS}).metadata();}catch{throw refused;}
+  const target=CONVERTED[meta.format];if(!target)throw refused;
+  let converted;
+  try{
+   let image;
+   if(meta.format==='svg'){
+    const side=Math.max(meta.width||0,meta.height||0)||512,scale=Math.min(Math.max(1,512/side),4096/side);
+    image=sharp(bytes,{limitInputPixels:PIXELS,density:Math.min(100000,Math.max(1,72*scale))}).flatten({background:'#ffffff'});
+   }else image=sharp(bytes,{limitInputPixels:PIXELS}).rotate();
+   converted=await (target==='png'?image.png():image.webp({quality:90})).toBuffer();
+  }catch{throw refused;}
+  m.imageManifest(converted);
+  return {bytes:converted,convertedFrom:meta.format};
+ }
+}
+export async function stageMedia({directory,origin,workspaceId,bytes,name='image',convertedFrom=null}){
  const manifest=m.imageManifest(bytes),id=m.mediaId(workspaceId,manifest.sha256),stem=key(origin,workspaceId,id);await mkdir(directory,{recursive:true,mode:0o700});
  const file=join(directory,stem+'.image'),temporary=file+'.'+randomUUID(),handle=await open(temporary,'wx',0o600);
  try{await handle.writeFile(bytes);await handle.sync();}finally{await handle.close();}
  try{await rename(temporary,file);}finally{await rm(temporary,{force:true});}
- const record={version:1,id,origin,workspaceId,name:String(name).slice(0,300),manifest};await save(join(directory,stem+'.json'),record);
+ const record={version:1,id,origin,workspaceId,name:String(name).slice(0,300),manifest,...(convertedFrom?{convertedFrom}:{})};await save(join(directory,stem+'.json'),record);
  return {...record,url:origin+'/api/rssd/v1/media/'+id+'/raw'};
+}
+// A public picture fetched and made importable. A failure names the address, so the picture can be found.
+async function publicImage(url,fetchBytes){
+ try{return await importableImage(await fetchBytes(url,{maxBytes:m.MAX_BYTES}));}
+ catch(error){throw Object.assign(Error(String(error?.message||error)+'：'+url),{status:error?.status,code:error?.code});}
 }
 export async function prepareEditionMedia({edition,home,directory,client,workspaceId,signal,fetchBytes=fetchPublicBytes,source}){
  const mappingFile=join(directory,'media-sources.json'),mapping=await json(mappingFile)||{};
@@ -39,7 +70,7 @@ export async function prepareEditionMedia({edition,home,directory,client,workspa
   if(asset&&(asset.origin!==client.origin||asset.workspaceId!==workspaceId))throw Error('Cached image belongs to a different center or workspace');
   if(!asset){
    if(process.env.RSSD_ISOLATED_ACCEPTANCE==='1')throw Error('Isolated acceptance refuses public image fetch');
-   const bytes=await fetchBytes(image.src,{maxBytes:m.MAX_BYTES});asset=await stageMedia({directory:join(home,'media'),origin:client.origin,workspaceId,bytes,name:image.alt||'article-image'});mapping[image.src]=asset;await save(mappingFile,mapping);
+   const {bytes,convertedFrom}=await publicImage(image.src,fetchBytes);asset=await stageMedia({directory:join(home,'media'),origin:client.origin,workspaceId,bytes,name:image.alt||'article-image',convertedFrom});mapping[image.src]=asset;await save(mappingFile,mapping);
   }
   media.set(asset.id,{id:asset.id,alt:image.alt||''});bodyMarkdown=bodyMarkdown.replaceAll(image.src,asset.url);
  }
@@ -59,7 +90,7 @@ export async function prepareEditionMedia({edition,home,directory,client,workspa
     if(looksLikeCenterMediaPath(url))throw Object.assign(Error('Center media URL is not on the trusted origin or is an illegal path'),{code:'media_ref_invalid'});
     p.publicUrl(url);let asset=mapping[url];
     if(asset&&(asset.origin!==client.origin||asset.workspaceId!==workspaceId))throw Error('Cached image belongs to a different center or workspace');
-    if(!asset){const bytes=await fetchBytes(url,{maxBytes:m.MAX_BYTES});asset=await stageMedia({directory:join(home,'media'),origin:client.origin,workspaceId,bytes,name:'platform-image'});mapping[url]=asset;await save(mappingFile,mapping);}
+    if(!asset){const {bytes,convertedFrom}=await publicImage(url,fetchBytes);asset=await stageMedia({directory:join(home,'media'),origin:client.origin,workspaceId,bytes,name:'platform-image',convertedFrom});mapping[url]=asset;await save(mappingFile,mapping);}
     ids.add(asset.id);if(!media.has(asset.id))media.set(asset.id,{id:asset.id,alt:'Platform image'});
    }
    content.mediaIds=p.array([...ids],'platform media',20);delete content.mediaUrls;
