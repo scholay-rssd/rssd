@@ -30,6 +30,31 @@ test('a local scale is applied after and separately from the unchanged online ba
  assert.throws(()=>contract.compose(d,{origin:'local',images:{minimum:0}}),/不能静默/);
  assert.equal(contract.compose(d,{origin:'task',instructions:'本次只整理文字草稿',images:{minimum:0}}).images.minimum,0);
 });
+test('the same picture rules read from public Markdown, with each picture named by its address',()=>{
+ const d=resolveWritingDefaults(fixtureCatalog(),'design','icons'),check=(body,options)=>contract.markdownDeliveryIssues(body,d,options);
+ const picture='![白底并列展示空心圆与实心圆内的对勾图标轮廓](https://example.org/icon.png)',caption='图：一组对勾图标。某设计者，[Example](https://example.org/icons/check)';
+ assert.deepEqual(check('# 标题\n\n正文一段。\n\n'+picture+'\n\n'+caption+'\n\n正文二段。\n'),[]);
+ assert.deepEqual(check('# 标题\r\n\r\n'+picture+'\r\n\r\n'+caption+'\r\n'),[]);
+ assert.deepEqual(check('# 标题\n\n正文。\n'),['正文图片少于本栏要求的 1 张，当前 0 张']);
+ assert.deepEqual(check('# 标题\n\n'+picture+'\n'),['图片缺少图注（图注紧跟图片，单独成段）：https://example.org/icon.png']);
+ assert.deepEqual(check('# 标题\n\n'+picture+'\n\n## 下一节\n\n'+caption+'\n'),['图片缺少图注（图注紧跟图片，单独成段）：https://example.org/icon.png']);
+ // A picture inside a paragraph has no block of its own, so nothing is its caption.
+ assert.match(check('# 标题\n\n看这张 '+picture+' 图。\n\n'+caption+'\n').join(),/缺少图注/);
+ assert.match(check('# 标题\n\n'+picture+'\n\n这只是下一段正文，不是图注\n').join(),/只能写一句图题/);
+ assert.match(check('# 标题\n\n'+picture+'\n\n图：对勾图标示意。\n').join(),/真实对象/);
+ assert.deepEqual(check('# 标题\n\n![](https://example.org/icon.png)\n\n'+caption+'\n'),['图片缺少 alt：https://example.org/icon.png']);
+ const short='# 标题\n\n![对勾图标](https://example.org/icon.png)\n\n'+caption+'\n';
+ assert.deepEqual(check(short),['图片 alt 长度须为 20–60 个Unicode码点，当前 4：https://example.org/icon.png']);
+ assert.deepEqual(check(short,{altLength:false}),[]);
+ assert.match(check(short.replace('![对勾图标]','![]'),{altLength:false}).join(),/缺少 alt/);
+ // Markdown in a code fence is not a picture.
+ assert.deepEqual(check('# 标题\n\n```md\n'+picture+'\n```\n'),['正文图片少于本栏要求的 1 张，当前 0 张']);
+ // The issues of a body do not change when text around the pictures does.
+ assert.deepEqual(check('# 标题\n\n改了错别字。\n\n'+picture+'\n'),check('# 标题\n\n原文。\n\n'+picture+'\n\n## 结尾\n'));
+ const cats=resolveWritingDefaults(fixtureCatalog(),'pets','daily-cat'),cat=n=>'![一只橘猫趴在窗台上看着窗外飘落的雪花和远处的树](https://example.org/cat-'+n+'.jpg)\n\n图：窗台上的橘猫。某摄影者，[Example](https://example.org/cat/'+n+')';
+ assert.deepEqual(contract.markdownDeliveryIssues('# 猫\n\n'+[cat(1),cat(1),cat(2)].join('\n\n')+'\n',cats),['正文图片少于本栏要求的 3 张，当前 2 张（同一张图重复使用只算一张）']);
+ assert.deepEqual(contract.markdownDeliveryIssues('# 猫\n\n'+[cat(1),cat(2),cat(3)].join('\n\n')+'\n',cats),[]);
+});
 test('delivery checks distinguish missing images, captions, and a complete image-bearing draft',()=>{
  const d=resolveWritingDefaults(fixtureCatalog(),'design','icons');
  assert.equal(contract.deliveryIssues({blocks:[]},d).length,1);
