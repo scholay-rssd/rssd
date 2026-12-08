@@ -181,17 +181,35 @@ the existing recovery flow. The feedback command does not invoke a model, submit
 an article or add publication authority.
 
 Within that flow, a Center producer checks each model output against the claim's
-frozen delivery rules (`writing-skills.json`) before it records generation
-evidence. When `--resume` finds a locale output kept without evidence, it checks
-that output again against the same verified snapshot (same demand and
-generation, intact `snapshotHash`). If the output breaks those rules, the
-producer had refused it and it was never submitted: the bytes are kept as
-`<locale>.agent-output.rejected-<hash>.txt` with a
-`<locale>.rejected-output-<hash>.json` record of the issues, an
-`output_rejected` event is reported, and the same generation writes that
-locale again. Earlier accepted locales, their signatures and the refusal to
-`release` a demand with accepted work are unchanged. Any other output without
-evidence still stops without a rerun.
+frozen delivery rules (`writing-skills.json`) and the notebook format before it
+records generation evidence. What fails goes back to the writer in the same
+session. Evidence is recorded for an output that parses and meets the rules, and
+for one that never parsed in its session. A turn can also end early, after the
+whole answer has arrived: at the time limit, when the writer exits, or when it
+answers with an error. The producer then uses the output if it passes every
+check, and the evidence names how the turn ended (`turnEnd`).
+
+`--resume` uses a kept output only through its evidence. Some outputs of the
+same demand and generation it cannot use, and it sets those aside instead of
+failing on them at every attempt:
+
+- An output without evidence, when the verified snapshot is beside it (same
+  demand and generation, intact `snapshotHash`). The record lists what those
+  rules refuse in it, or says that its session ended before the producer
+  accepted it.
+- An output whose evidence holds but that cannot be read under it, because it
+  never parsed or its notebook breaks the format.
+- An output whose evidence holds but that breaks the frozen rules. These were
+  signed before the producer ran the check first.
+
+The bytes are kept as `<locale>.agent-output.rejected-<hash>.txt`, any evidence
+as `<locale>.generation-evidence.rejected-<hash>.json`, and a
+`<locale>.rejected-output-<hash>.json` record lists the issues. An
+`output_rejected` event is reported, and the same generation writes that locale
+again. Earlier accepted locales, their signatures and the refusal to `release`
+a demand with accepted work are unchanged. Two cases still stop without a
+rerun: evidence of another job or for other bytes, and an output without
+evidence that has no verified snapshot beside it.
 
 Baseline text, local adjustments, source hashes and task snapshots remain private
 run evidence. Runtime-generated signatures record the baseline reference; models
