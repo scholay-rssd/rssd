@@ -102,9 +102,20 @@ Center 的检查依据的是客户端自己报上来的 notebook 和篇幅调整
 | E5 | 本地写死的规则并入下发的写作默认值 | 见第二节 | 写作效果；下发部分提到 rssd-center | 与"去掉重复的写作协议"一起做 | 写作协议、栏目规则、平台交付说明随认领包下发并冻结；旧版本设备拿到的是 Center 当前的规则 |
 | E6 | 来源和配图证据随稿上传为私有附件 | 只在设备的任务目录里，Center 只见哈希 | 中心收发、写作效果 | 无 | 待定：先决定要不要做。要做的话，证据不进公开内容，设备丢失后仍能从 Center 取回并复核哈希 |
 | E7 | 删掉本地旧的选题相似度判断和抓公开站点标题的预检 | `scripts/rssd-topic-maintainer.mjs` 的旧判断、`scripts/rssd-topic-history.mjs`。Center 下单时已经查重，是最终裁决 | 中心收发 | 无 | 选题只靠 `contracts/topic-repeat.mjs` 和 Center 的 `topic_repeat`；调度器收到拒绝后的行为不变 |
-| E8 | 协议同步进 CI，并修掉已有的漂移 | `scripts/sync-rssd-protocol.mjs` 没有检查模式，也没接进 CI。rssd-center 的 `rssd/rssd-media.cjs` 比 `contracts/rssd-media.cjs` 多了 `DEVICE_READ_MEDIA_BYTES` 和 `overReadLimit`，下次同步会把它覆盖掉 | 集成维护；补回 `contracts/` 的那部分是协议 PR | 先把这段改动补回 `contracts/`，再同步 | 同步脚本有 `--check`；两个仓库的 CI 都在副本不一致时失败；`rssd-media.cjs` 两边一致 |
 
-建议的顺序：E8 先做，它是现成的风险。然后 E1，它不需要改协议。E2 之后才能做 E3 和 E4。
+建议的顺序：先做 E1，它不需要改协议。E2 之后才能做 E3 和 E4。
+
+### 已完成
+
+**E8 协议同步进 CI，并修掉已有的漂移**（rssd#227、rssd-center#81，以及把检查接进 CI 的这一个 PR）。
+
+- rssd-center 的 `rssd/rssd-media.cjs` 里多出的 `DEVICE_READ_MEDIA_BYTES` 和 `overReadLimit`
+  已补回 `contracts/rssd-media.cjs`，两边一致。
+- `scripts/sync-rssd-protocol.mjs` 和 `scripts/sync-writing-defaults-contract.mjs` 都有 `--check`，
+  在 `public-build` 里运行。副本在 Center 里被直接改过，或 Center 的 manifest 没更新，就失败。
+- 源文件比 Center 的副本新只警告，不失败：协议 PR 先合并、Center 后同步，这段时间不一致是正常的。
+  所以"Center 一直没同步"不会被 CI 拦住，要靠改协议的人按 `CLAUDE.md` 协同规则第 3 条去同步。
+- rssd-center 自己的 CI 跑 `rssd/protocol-source.test.cjs`：副本的哈希必须等于 manifest 里记的。
 
 ## 五、没有核对的
 
