@@ -371,7 +371,7 @@ export async function runProductionTurn({client,home,producer,profiles=siteProfi
             const baseline=writingDefaults.snapshot(claim.payload.writingDefaults,{workspaceId:claim.workspaceId,sectionId:claim.sectionId});
             if(output.metadata?.writingDefaults?.baselineHash!==baseline.hash)throw Object.assign(Error('稿件缺少原认领的线上写作基线'),{code:'writing_defaults_conflict'});
             const ref=output.metadata.writingDefaults,effective=writingDefaults.compose(baseline,{origin:ref.adjustmentOrigin||'local',...(ref.imageAdjustment?{images:ref.imageAdjustment}:{}),...(ref.bodyLengthAdjustment?{bodyLength:ref.bodyLengthAdjustment}:{})});
-            const issues=writingDefaults.deliveryIssues(output.metadata?.notebook,effective);if(issues.length)throw Object.assign(Error(issues.join('；')),{code:'writing_delivery_incomplete'});
+            const issues=writingDefaults.deliveryIssues(output.metadata?.notebook,effective,{locale});if(issues.length)throw Object.assign(Error(issues.join('；')),{code:'writing_delivery_incomplete'});
           }
           // New packets only: a saved packet keeps its exact bytes and request hash.
           // A work is never signed or recorded with a persona it was not written with: a decision the
