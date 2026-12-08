@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import m from '../contracts/rssd-media.cjs';
 import p from '../contracts/rssd-v1.cjs';
-import {prepareEditionMedia,stageMedia} from '../scripts/rssd-device-media.mjs';
+import {importableImage,prepareEditionMedia,stageMedia} from '../scripts/rssd-device-media.mjs';
 import {CenterOutbox} from '../scripts/rssd-center-client.mjs';
 import {ReceiverMedia} from '../receiver/media.mjs';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYZkAAAAASUVORK5CYII=','base64');
@@ -47,4 +47,33 @@ test('receiver images are scoped to a private site store, content-addressed and 
  assert.deepEqual(await store.accept(manifest.sha256,{...manifest,data:png.toString('base64')}),manifest);assert.deepEqual(await store.bytes(manifest),png);
  await assert.rejects(store.accept('a'.repeat(64),{...manifest,data:png.toString('base64')}),{status:409});await assert.rejects(store.status('../not-a-hash'));
  assert.deepEqual(await readFile(join(home,manifest.path.split('/').at(-1))),png);
+});
+test('public pictures in SVG, GIF or AVIF are converted once on import; other bytes are refused with their address',async t=>{
+ const home=await temp(t),origin='https://center.example',sharp=(await import('sharp')).default;
+ const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 7l9 6 9-6" stroke="currentColor" fill="none"/></svg>');
+ const gif=await sharp({create:{width:40,height:30,channels:3,background:'#336699'}}).gif().toBuffer();
+ const avif=await sharp({create:{width:64,height:48,channels:3,background:'#993366'}}).avif().toBuffer();
+ const files={'https://icons.example/mail.svg':svg,'https://images.example/thumb.gif':gif,'https://images.example/photo.avif':avif};let downloads=0;
+ const options={edition:{locale:'en',title:'Converted pictures',bodyMarkdown:Object.keys(files).map((url,i)=>'Picture '+i+'.\n\n![Picture '+i+']('+url+')').join('\n\n')},home,directory:join(home,'job'),client:{origin},workspaceId:'research',fetchBytes:async url=>{downloads++;return files[url];}};
+ const result=await prepareEditionMedia(options);await prepareEditionMedia(options);assert.equal(downloads,3);
+ assert.equal(result.media.length,3);assert.doesNotMatch(result.bodyMarkdown,/(icons|images)\.example/);
+ const mapping=JSON.parse(await readFile(join(home,'job','media-sources.json'),'utf8'));
+ assert.deepEqual(Object.keys(files).map(url=>[mapping[url].convertedFrom,mapping[url].manifest.mime]),[['svg','image/png'],['gif','image/png'],['heif','image/webp']]);
+ // The staged file is what the Center accepts, and a 24 px icon is drawn at 512 px on white.
+ const staged=async url=>readFile(join(home,'media',p.hash([origin,'research',mapping[url].id])+'.image'));
+ const icon=await staged('https://icons.example/mail.svg'),meta=await sharp(icon).metadata();
+ assert.equal(m.imageManifest(icon).mime,'image/png');assert.deepEqual([meta.width,meta.height,meta.hasAlpha],[512,512,false]);
+ assert.equal(JSON.parse(await readFile(join(home,'media',p.hash([origin,'research',mapping['https://icons.example/mail.svg'].id])+'.json'),'utf8')).convertedFrom,'svg');
+ // PNG, JPEG and WebP stay byte for byte; an HTML page is still refused, naming the address.
+ assert.deepEqual(await importableImage(png),{bytes:png,convertedFrom:null});
+ await assert.rejects(prepareEditionMedia({...options,directory:join(home,'page'),edition:{locale:'en',title:'Page',bodyMarkdown:'![Page](https://example.org/page)'},fetchBytes:async()=>Buffer.from('<!doctype html><title>Not a picture</title>')}),
+  {message:'Only PNG, JPEG and WebP images are accepted：https://example.org/page',code:'invalid_request'});
+});
+test('an SVG is drawn from its own bytes: files it points to are not read',async t=>{
+ const home=await temp(t),sharp=(await import('sharp')).default,red=join(home,'red.png');
+ await writeFile(red,await sharp({create:{width:20,height:20,channels:3,background:'#ff0000'}}).png().toBuffer());
+ for(const href of ['file://'+red,red]){
+  const {bytes}=await importableImage(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20"><image xlink:href="${href}" width="20" height="20"/></svg>`));
+  assert.deepEqual((await sharp(bytes).stats()).channels.slice(0,3).map(c=>c.min),[255,255,255],href);
+ }
 });
