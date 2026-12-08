@@ -1,8 +1,9 @@
 // In the Grok writing wave two kinds of retained writer output failed every --resume within about a second, and the
 // supervisor skipped the order after three attempts:
 // - 缺少生成证明: a complete output kept without generation evidence, when a turn timed out after the whole answer;
-// - 无法按原证明解析: an output with evidence that cannot be read under it, because it never parsed in its session (a
-//   cut answer followed by the whole answer again) or its notebook breaks the format.
+// - 无法按原证明解析: an output with evidence that cannot be read under it, because it never parsed in its session or
+//   its notebook breaks the format. Most never-parsed outputs were a cut answer followed by the whole answer again;
+//   the reader now takes the last copy of such a reply (rssd#241), and resume recovers them instead.
 // Resume now sets either aside, with its evidence when it has some, and the same generation writes the locale again.
 // Evidence of another job, or for other bytes, still stops before anything is moved.
 import test from 'node:test';
@@ -27,8 +28,10 @@ const output=({captionText='Figure: Mean change by group. A team, [Example](http
   blocks:[{id:'body',type:'paragraph',state:'ready',text:'Public body.',sourceIds:[]},...blocks,image,caption(captionText)],sources:[],blockNotes:{},internalNotes:{},...notebook});
 const valid=output();
 const brokenCaption=output({captionText:'Figure: Mean change by group. A team, [Example](https://example.org/figure), CC BY 4.0'});
-// The writer began the object, was cut off, and wrote the whole object again in the same turn.
-const restarted='我先核对资料。'+valid.slice(0,120)+valid;
+// The writer began the object, was cut off, and wrote the whole object again in the same turn: read from its last copy.
+const rewritten='我先核对资料。'+valid.slice(0,120)+valid;
+// The writer wrote the whole object, began it again and was cut off: the last copy is incomplete, so it never parses.
+const restarted='我先核对资料。'+valid+valid.slice(0,120);
 
 async function job(t,{raw,evidence=false,snapshot=true,evidenceFor={}}={}){
   const directory=await mkdtemp(join(tmpdir(),'rssd-retained-output-'));t.after(()=>rm(directory,{recursive:true,force:true}));
@@ -64,6 +67,16 @@ test('a complete output that passes the frozen rules but has no evidence is set 
   assert.deepEqual(result.rejected.issues,[MISSING_EVIDENCE_ISSUE]);
   assert.equal(result.rejected.writingSkillSnapshotHash,snapshotFor(context).snapshotHash);
   await assertSetAside(directory,result,valid,{evidence:false});
+});
+
+test('an output that wrote its answer again after a cut is recovered from its last copy, as the whole answer would be',async t=>{
+  const plain=await recover(await job(t,{raw:valid,evidence:true}));
+  const directory=await job(t,{raw:rewritten,evidence:true}),before=await names(directory);
+  const result=await recover(directory);
+  assert.equal(result.recovered,true);assert.equal(result.rejected,undefined);
+  assert.deepEqual(result.edition,plain.edition);
+  assert.equal(result.evidence.outputSha256,protocol.hash(rewritten));
+  assert.deepEqual(await names(directory),before);
 });
 
 test('an output that never parsed is set aside together with its evidence',async t=>{
