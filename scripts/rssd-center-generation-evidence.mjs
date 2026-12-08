@@ -118,7 +118,7 @@ export async function recoverPersistedCenterEdition({directory,locale,source,ori
     // arrived. No signature is made from the body. Without that snapshot nothing shows whose output it is.
     const snapshot=await frozenSnapshot({directory,demandId,generation});
     if(!snapshot)fail('保留的模型输出缺少设备记录的生成证明，不能从正文伪造签名，也不得重跑模型');
-    let issues;try{issues=writingDefaults.deliveryIssues(parseCenterResult(raw),snapshot.defaults);}catch(error){issues=['模型输出不是可解析的结果：'+String(error.message).slice(0,200)];}
+    let issues;try{issues=writingDefaults.deliveryIssues(parseCenterResult(raw),snapshot.defaults,{locale});}catch(error){issues=['模型输出不是可解析的结果：'+String(error.message).slice(0,200)];}
     return {edition:null,recovered:false,rejected:await setAsideOutput({directory,locale,raw,demandId,generation,snapshotHash:snapshot.snapshotHash,issues:issues.length?issues:[MISSING_EVIDENCE_ISSUE]})};
   }
   if(evidence.kind!==GENERATION_EVIDENCE_KIND||evidence.notFromAgentBody!==true||evidence.version!==1)fail('生成证明格式无效，不能恢复');
@@ -136,7 +136,7 @@ export async function recoverPersistedCenterEdition({directory,locale,source,ori
   const snapshot=await frozenSnapshot({directory,demandId,generation});
   if(snapshot){
     let result=null;try{result=parseCenterResult(raw);}catch{}
-    const issues=result?writingDefaults.deliveryIssues(result,snapshot.defaults):[];
+    const issues=result?writingDefaults.deliveryIssues(result,snapshot.defaults,{locale}):[];
     if(issues.length)return {edition:null,recovered:false,rejected:await setAsideOutput({directory,locale,raw,demandId,generation,snapshotHash:snapshot.snapshotHash,issues,evidence:true})};
   }
   const {centerRecordContext}=await import('../desktop/scripts/agent/center-record.mjs');
