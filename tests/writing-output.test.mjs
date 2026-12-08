@@ -46,6 +46,15 @@ test('body budgets exclude heading, image, caption, bibliography, links and priv
  assert.equal(rules.compose(baseline()).bodyLength,undefined);
  for(const length of [{unit:'characters',minimum:1,target:10,maximum:20},{unit:'han',minimum:12,target:10,maximum:20},{...bodyLength,maximum:1e9}])assert.throws(()=>rules.compose(baseline(),{bodyLength:length}),/正文篇幅/);
 });
+test('a notebook and the Markdown rendered from it get the same verdict on their pictures',async()=>{
+ const {notebookMarkdown}=await import('../desktop/scripts/agent/notebook.mjs');
+ const b=baseline(),render=n=>notebookMarkdown(n,{site:null});
+ const n=draft();assert.deepEqual(rules.deliveryIssues(n,b),[]);assert.deepEqual(rules.markdownDeliveryIssues(render(n),b),[]);
+ n.blocks[1].alt='图'.repeat(61);
+ assert.match(rules.deliveryIssues(n,b).join(';'),/当前 61/);assert.match(rules.markdownDeliveryIssues(render(n),b).join(';'),/当前 61/);
+ const bare=draft();bare.blocks=bare.blocks.filter(x=>x.role!=='caption');
+ assert.match(rules.deliveryIssues(bare,b).join(';'),/缺少关联图注/);assert.match(rules.markdownDeliveryIssues(render(bare),b).join(';'),/缺少图注/);
+});
 test('alt bounds use Unicode code points on new baselines without changing historical checks',()=>{
  const b=baseline(),n=draft();n.blocks[1].alt='𠀀'.repeat(20);assert.deepEqual(rules.deliveryIssues(n,b),[]);
  n.blocks[1].alt='𠀀'.repeat(19);assert.match(rules.deliveryIssues(n,b).join(';'),/当前 19/);
