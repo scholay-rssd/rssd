@@ -117,7 +117,7 @@ rssd 里几乎每个环节都有智能体参与：下单、认领、写作、翻
 | 去掉重复的写作协议 | 冻结了写作默认值时，`centerWritingPrompt` 不再单独注入协议，或基线不再内含协议；二选一，并补测试 | 写作效果、桌面与无头 |
 | 理清工作区写作入口 | `AGENTS.md` 只留一个写作入口；装过写作默认值的工作区里，旧 `scholay-seo-writing` 改为"仅在没有线上基线时使用"；没列出的技能要么列进去，要么删掉 | 写作效果 |
 | 补认领和交稿命令 | `HEADLESS.md` 补 `center claim`、`center submit`，以及第五节第 1、2 条的步骤和检查 | 桌面与无头 |
-| 把检查放进代码 | 历史单按日期查重放进 `pool-add`（先在 `--dry-run` 报出来）；交稿前不论是否冻结写作默认值都按栏目默认值查 alt | 中心收发 |
+| 把检查放进代码 | 历史单按日期查重放进 `pool-add`（先在 `--dry-run` 报出来）；~~交稿前不论是否冻结写作默认值都按栏目默认值查 alt~~（已做，见 [center-validation-authority.md](./center-validation-authority.md) 的 E1；翻译稿不查 alt 长度） | 中心收发 |
 | 单子格式补两条 | [pool-orders.md](./pool-orders.md) 写明"简介里的日期和事实要核对"，"下历史单前按日期查重"（代码查重上线后改成引用） | 架构优化 |
 | 合并重复文档 | 删掉 `docs/browser-export-templates.md`，或改成指向 `article-sharing.md` | 站点样式 |
 | 下单时注入单子格式 | 智能体代为下单时，像写作一样由代码注入单子格式，不靠它自己去读 `docs/` | 中心收发、架构优化 |
