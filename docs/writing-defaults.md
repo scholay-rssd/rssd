@@ -152,8 +152,23 @@ Center producer and the Center itself when it accepts a submission, so a manual
   `Figure: Title. Creator, [Source](page)` (the `Figure: ` prefix is optional).
   Licence names, notes and reference marks such as `[1]` are rejected. The link
   must not point to this Center's own media URL.
+- The link names the picture's source page, not a picture file: a link that
+  contains the address of one of the edition's pictures is rejected. When the
+  device imports a picture it replaces the picture's address wherever it appears,
+  so such a link would turn into this Center's media URL and be rejected after the
+  import anyway. Rejecting it before the import gives the writer a repair turn.
+  After the import the media check comes first, so its message is unchanged.
 - In `actual-object` sections every caption needs the maker and the link, so a
   drawn diagram or a generated picture does not pass.
+
+A caller that knows the edition's language passes it:
+`deliveryIssues(notebook, context, {locale})`, and likewise
+`markdownDeliveryIssues(markdown, context, {locale})`. A Chinese edition (`zh`,
+`zh-*`) then takes only the Chinese form, and an English edition (`en`, `en-*`)
+only the English form, without the `图：` label or Chinese punctuation. Without a
+locale, or for another language, either form passes. Center does not pass a
+locale yet, so what Center accepts has not changed, and neither check needed a new
+delivery version: snapshots frozen under version 2 keep the same Center verdicts.
 
 A snapshot frozen under delivery version 1 keeps its earlier checks. Clients and
 the Center must run this contract before a catalog with version 2 is published:

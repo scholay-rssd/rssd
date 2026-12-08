@@ -8,7 +8,7 @@ import {writableSectionsForSite} from './site-sections.mjs';
 import {sectionWorkPolicy} from './work-types.mjs';
 import contract from './writing-defaults-v1.cjs';
 
-export const WRITING_DEFAULTS_VERSION='2026-12-06.4';
+export const WRITING_DEFAULTS_VERSION='2026-12-08.1';
 export const WRITING_DOMAIN_IDS=['scholay-help','academic','metho','pets','enter','study','xsiching','legis','design','xsime','personal','scholay-journal','scholay-mba','mbti','scholay-univ','scholay-med'];
 const elements={
  'scholay-med/popular':['一个常见疾病、检查或用药问题','有共识的结论及其指南或权威机构出处','何时需要就医的提示'],
@@ -83,7 +83,7 @@ const families=JSON.parse(readFileSync(new URL('./writing-column-families.json',
 export const WRITING_RULE_SKILL_IDS=['rssd-writing-base','rssd-writing-note',...new Set(Object.values(families).map(id=>'rssd-writing-'+id)),...WRITING_DOMAIN_IDS.map(id=>'rssd-domain-'+id)];
 export const WRITING_RULE_PATHS=[...WRITING_RULE_SKILL_IDS.map(id=>'contracts/writing-skills/'+id+'/SKILL.md'),'contracts/writing-skills/rssd-writing-base/references/images.md'];
 // Keep unchanged skill revisions stable when the catalog gains a workspace.
-const skillVersions={'rssd-domain-scholay-med':'2026-12-06.2','rssd-domain-scholay-journal':'2026-12-06.1','rssd-domain-scholay-mba':'2026-12-06.1','rssd-domain-mbti':'2026-12-06.1','rssd-domain-scholay-univ':'2026-12-06.1','rssd-domain-scholay-help':'2026-12-06.3','rssd-writing-scholay-promo':'2026-12-05.1'};
+const skillVersions={'rssd-writing-base':'2026-12-08.1','rssd-domain-scholay-med':'2026-12-06.2','rssd-domain-scholay-journal':'2026-12-06.1','rssd-domain-scholay-mba':'2026-12-06.1','rssd-domain-mbti':'2026-12-06.1','rssd-domain-scholay-univ':'2026-12-06.1','rssd-domain-scholay-help':'2026-12-06.3','rssd-writing-scholay-promo':'2026-12-05.1'};
 function skill(id){
  const content=readFileSync(new URL('./writing-skills/'+id+'/SKILL.md',import.meta.url),'utf8');
  return {id,name:id,version:skillVersions[id]??'2026-11-22.1',contentHash:contract.textHash(content),content};
