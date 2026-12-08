@@ -60,6 +60,12 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm ci --prefix desktop/runtime --no-audit --no-fund
       - run: npm run check
+      # Center runs byte copies of some contract files. Fail when a copy was edited in Center or
+      # its manifest was not rewritten; a source that moved on after the last sync only warns.
+      - name: Center's contract copies
+        run: |
+          node scripts/sync-rssd-protocol.mjs --check
+          node scripts/sync-writing-defaults-contract.mjs --check
       - run: npm test
       # The Obsidian plugin imports contracts/ and bundles web/themes and sites, so a change
       # here can break it. Test and build the pinned plugin against this commit.

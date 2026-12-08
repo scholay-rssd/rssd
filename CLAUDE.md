@@ -49,6 +49,11 @@ rssd 是总仓库，另有五个子模块，各自是独立的公开仓库：
 
 3. **`contracts/` 是各端共用的协议。** 改协议的 PR 只改协议和它直接需要的测试，先合并；
    其他线再 rebase。谁改了协议，谁负责把下游的测试修好。
+   Center 运行的是其中一部分文件的副本（rssd-center 的 `rssd/`，清单在它的 `protocol.source.json`
+   和 `writing-defaults.source.json`）。不要在 Center 里改副本：先改 `contracts/` 并合并，再在
+   Center 的检出上跑 `node scripts/sync-rssd-protocol.mjs`（写作默认值是
+   `node scripts/sync-writing-defaults-contract.mjs`），把结果作为 rssd-center 的 PR 提上去。
+   `public-build` 用这两个脚本的 `--check` 检查副本，rssd-center 的 CI 也检查。
 4. **子模块指针。** 只移动指针的事由 `Move submodule pins` 工作流自动做（每 20 分钟一次，
    也可以在 Actions 里手动运行）：它把各个指针移到对应子仓库 main 的最新提交，提交到
    `bot/move-pins` 分支，以 `rssd-pin-bot` 这个 GitHub App 的身份开一个 PR，并设成四项必需检查
