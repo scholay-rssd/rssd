@@ -166,9 +166,12 @@ A caller that knows the edition's language passes it:
 `markdownDeliveryIssues(markdown, context, {locale})`. A Chinese edition (`zh`,
 `zh-*`) then takes only the Chinese form, and an English edition (`en`, `en-*`)
 only the English form, without the `图：` label or Chinese punctuation. Without a
-locale, or for another language, either form passes. Center does not pass a
-locale yet, so what Center accepts has not changed, and neither check needed a new
-delivery version: snapshots frozen under version 2 keep the same Center verdicts.
+locale, or for another language, either form passes. The device passes the
+edition's locale in the producer's check, the `--resume` check of a kept output and
+the worker's check after the import; the producer also tells an English edition the
+English form up front. Center does not pass a locale yet, so what Center accepts
+has not changed, and neither check needed a new delivery version: snapshots frozen
+under version 2 keep the same Center verdicts.
 
 A snapshot frozen under delivery version 1 keeps its earlier checks. Clients and
 the Center must run this contract before a catalog with version 2 is published:

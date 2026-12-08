@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import protocol from '../contracts/rssd-v1.cjs';
 import writingDefaults from '../contracts/writing-defaults-v1.cjs';
 import {buildWritingDefaultsCatalog,resolveWritingDefaults} from '../contracts/writing-defaults.mjs';
-import {CENTER_IMAGE_IMPORT_INSTRUCTIONS,DELIVERY_REPAIR_TURNS,centerOutputProblems,centerWritingPrompt,deliveryRepairPrompt,produceCenterEdition} from '../desktop/scripts/agent/center-producer.mjs';
+import {CENTER_ENGLISH_CAPTION_INSTRUCTIONS,CENTER_IMAGE_IMPORT_INSTRUCTIONS,DELIVERY_REPAIR_TURNS,centerOutputProblems,centerWritingPrompt,deliveryRepairPrompt,produceCenterEdition} from '../desktop/scripts/agent/center-producer.mjs';
 import {recoverPersistedCenterEdition} from '../scripts/rssd-center-generation-evidence.mjs';
 
 const origin='https://center.example';
@@ -27,7 +27,7 @@ const codeBlockOnly=article([{id:'tree',type:'markdown',state:'ready',text:'```t
 const fullStop=article([picture,caption('图：深色候选窗。Someone，[skin repo](https://example.org/skin)。')]);
 
 // A writer that answers the nth prompt of its session with replies[n], and the last reply after that.
-async function job(t,replies){
+async function job(t,replies,{locale='zh-CN'}={}){
   const directory=await mkdtemp(join(tmpdir(),'rssd-delivery-repair-'));t.after(()=>rm(directory,{recursive:true,force:true}));
   const script=join(directory,'writer.cjs'),log=join(directory,'prompts.jsonl'),file=join(directory,'replies.json');
   await writeFile(file,JSON.stringify(replies));
@@ -43,11 +43,11 @@ async function job(t,replies){
     send({id:m.id,result:{stopReason:'end_turn'}});}
   });`);
   const events=[];
-  const run=()=>produceCenterEdition({claim,locale:'zh-CN',workId:'work-repair',directory,home:directory,agentId:'fixture',origin,onEvent:event=>events.push(event),writingPolicy:{version:'v',instructions:'i'}},
+  const run=()=>produceCenterEdition({claim,locale,workId:'work-repair',directory,home:directory,agentId:'fixture',origin,onEvent:event=>events.push(event),writingPolicy:{version:'v',instructions:'i'}},
     {registry:{launch:async()=>({command:process.execPath,args:[script],env:{}})},skillSnapshot:async()=>snapshot,timeoutMs:10000});
   const prompts=async()=>(await readFile(log,'utf8')).trim().split('\n').map(line=>JSON.parse(line));
-  const evidence=async()=>JSON.parse(await readFile(join(directory,'zh-CN.generation-evidence.json'),'utf8'));
-  const hasEvidence=async()=>(await readdir(directory)).includes('zh-CN.generation-evidence.json');
+  const evidence=async()=>JSON.parse(await readFile(join(directory,locale+'.generation-evidence.json'),'utf8'));
+  const hasEvidence=async()=>(await readdir(directory)).includes(locale+'.generation-evidence.json');
   return {directory,events,run,prompts,evidence,hasEvidence};
 }
 const recover=directory=>recoverPersistedCenterEdition({directory,locale:'zh-CN',origin,workspaceId:claim.workspaceId,sectionId:claim.sectionId,agentId:'fixture',demandId:claim.id,generation:claim.generation,workerId:claim.workerId});
@@ -74,6 +74,28 @@ test('a caption with a full stop after its link is shown to the writer as writte
   assert.match(repair,/图注只能写一句图题.*：shot。现在的图注是：图：深色候选窗。Someone，\[skin repo\]\(https:\/\/example\.org\/skin\)。/);
   assert.match(repair,/链接之后不加句号或任何文字/);
   assert.match(repair,/本栏需要读者看到真实对象/);
+});
+
+test('a caption that links the picture file itself is put back before the import turns it into a media URL',async t=>{
+  const {run,prompts,evidence}=await job(t,[article([picture,caption('图：深色候选窗。Someone，[skin repo](https://example.org/skin.png)')]),good]);
+  await run();
+  const [writing,repair]=await prompts();
+  assert.match(writing,/图注的来源链接指向图片所在的网页（出处页），不填 image\.text 里的图片文件地址/);
+  assert.match(repair,/图注的来源链接须指向该图自己的出处页，不能是图片文件的地址：shot。现在的图注是：图：深色候选窗。Someone，\[skin repo\]\(https:\/\/example\.org\/skin\.png\)/);
+  assert.match(repair,/出处页是图片所在的网页，不是 image 块里的图片文件地址/);
+  assert.equal((await evidence()).outputSha256,protocol.hash(good));
+});
+
+test('an English edition is told the English caption form, and a caption in the Chinese form is put back',async t=>{
+  const labelled=article([picture,caption('图：Dark candidate window. Someone, [skin repo](https://example.org/skin)')]);
+  const english=article([picture,caption('Figure: Dark candidate window. Someone, [skin repo](https://example.org/skin)')]);
+  const {events,run,prompts,evidence}=await job(t,[labelled,english],{locale:'en'});
+  await run();
+  const [writing,repair]=await prompts();
+  assert.ok(writing.includes(CENTER_ENGLISH_CAPTION_INSTRUCTIONS));
+  assert.deepEqual(events.filter(e=>e.type==='delivery_repair').map(e=>e.issues),[['英文稿的图注须用英文格式（Title. Creator, [Source](出处页)，可加 Figure: 前缀），不写“图：”，不用中文标点：shot']]);
+  assert.match(repair,/Title\. Creator, \[Source\]\(该图的出处页\)，可加前缀 Figure: ”：图题一句，以句号结束；用英文标点，不写“图：”；/);
+  assert.equal((await evidence()).outputSha256,protocol.hash(english));
 });
 
 test('a result that is not one complete JSON object is put back too',async t=>{
@@ -123,4 +145,25 @@ test('the check and the follow-up follow the frozen rules, the locale and the so
   const writingSkills={...snapshot,skills:baseline.skills};
   assert.ok(centerWritingPrompt({claim,locale:'zh-CN',writingPolicy:{version:'v',instructions:'i'},writingSkills}).includes(CENTER_IMAGE_IMPORT_INSTRUCTIONS));
   assert.ok(!centerWritingPrompt({claim,locale:'en',source:{payload:{title:'原稿'}},writingPolicy:{version:'v',instructions:'i'},writingSkills}).includes(CENTER_IMAGE_IMPORT_INSTRUCTIONS));
+  // Every English edition is told the English caption form; a Chinese one is not.
+  assert.ok(centerWritingPrompt({claim,locale:'en',source:{payload:{title:'原稿'}},writingPolicy:{version:'v',instructions:'i'},writingSkills}).includes(CENTER_ENGLISH_CAPTION_INSTRUCTIONS));
+  assert.ok(!centerWritingPrompt({claim,locale:'zh-CN',writingPolicy:{version:'v',instructions:'i'},writingSkills}).includes(CENTER_ENGLISH_CAPTION_INSTRUCTIONS));
+  // The locale reaches the frozen rules: without one, either caption form passes, as at Center.
+  const labelled=article([picture,caption('图：Dark candidate window. Someone, [skin repo](https://example.org/skin)')]);
+  assert.deepEqual(centerOutputProblems(labelled,context).issues,[]);
+  assert.deepEqual(centerOutputProblems(labelled,context,{locale:'zh-CN'}).issues,['中文稿的图注须用中文格式（图：图题。作者，[来源](出处页)）：shot']);
+});
+
+test('--resume sets aside a signed output whose captions do not fit the edition\'s language',async t=>{
+  // An English output signed by an earlier producer, which checked captions without the locale: a signed run's
+  // output is swapped for one with a Chinese-form caption, and its evidence made to match.
+  const labelled=article([picture,caption('图：Dark candidate window. Someone, [skin repo](https://example.org/skin)')]);
+  const english=article([picture,caption('Figure: Dark candidate window. Someone, [skin repo](https://example.org/skin)')]);
+  const {directory,run,evidence}=await job(t,[english],{locale:'en'});
+  await run();
+  await writeFile(join(directory,'en.agent-output.txt'),labelled);
+  await writeFile(join(directory,'en.generation-evidence.json'),JSON.stringify({...await evidence(),outputSha256:protocol.hash(labelled)}));
+  const resumed=await recoverPersistedCenterEdition({directory,locale:'en',origin,workspaceId:claim.workspaceId,sectionId:claim.sectionId,agentId:'fixture',demandId:claim.id,generation:claim.generation,workerId:claim.workerId});
+  assert.equal(resumed.edition,null);
+  assert.deepEqual(resumed.rejected.issues,['英文稿的图注须用英文格式（Title. Creator, [Source](出处页)，可加 Figure: 前缀），不写“图：”，不用中文标点：shot']);
 });

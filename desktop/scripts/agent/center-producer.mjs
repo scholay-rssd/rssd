@@ -72,7 +72,11 @@ export function refusedToolPrompt(tools){
 // The writer reads the web but cannot download or register files, and its fetch tool returns no pixels. Told only
 // that pictures must be "已经导入并与本篇绑定" with "真实文件、可解码内容" (rssd-writing-base), writers, Grok
 // Build among them, conclude they cannot add one and leave it out or draw a code block instead.
-export const CENTER_IMAGE_IMPORT_INSTRUCTIONS='正文图片由设备导入。image.text 填图片文件本身的公开直接地址（PNG、JPEG、WebP；SVG 和 GIF 由设备转成 PNG），不填图片所在网页的地址；本单已登记的 /api/rssd/v1/media/<id>/raw 照常使用。交稿后设备下载每张图、核对文件并登记到本篇；写作规则里的“已经导入并与本篇绑定”“真实文件、可解码内容”由这一步完成，你不需要自己下载、导入或登记，也不需要看到像素。alt 和图题依据图片所在页面的图说、文件名和上下文写，不描写没有依据的画面细节。代码块、表格和文字示意不是图片，栏目要求的图片张数只数 image 块。图注按交付检查逐字核对，链接之后不加句号或其他文字。';
+export const CENTER_IMAGE_IMPORT_INSTRUCTIONS='正文图片由设备导入。image.text 填图片文件本身的公开直接地址（PNG、JPEG、WebP；SVG 和 GIF 由设备转成 PNG），不填图片所在网页的地址；本单已登记的 /api/rssd/v1/media/<id>/raw 照常使用。交稿后设备下载每张图、核对文件并登记到本篇；写作规则里的“已经导入并与本篇绑定”“真实文件、可解码内容”由这一步完成，你不需要自己下载、导入或登记，也不需要看到像素。alt 和图题依据图片所在页面的图说、文件名和上下文写，不描写没有依据的画面细节。代码块、表格和文字示意不是图片，栏目要求的图片张数只数 image 块。图注按交付检查逐字核对，链接之后不加句号或其他文字。图注的来源链接指向图片所在的网页（出处页），不填 image.text 里的图片文件地址：设备导入时会把这个地址换成本站媒体地址，交付检查会拒绝。';
+// The base skill frozen before catalog 2026-12-08.1 gives only the Chinese caption form ("图：…。作者，[来源](链接)"),
+// and English editions followed it. The device checks captions in the edition's language, so an English edition is
+// told the English form up front instead of in a repair turn.
+export const CENTER_ENGLISH_CAPTION_INSTRUCTIONS='本篇是英文稿：图注写成“Title. Creator, [Source](出处页)”，可加 Figure: 前缀，用英文标点，不写“图：”；写作规则里以“图：”开头的图注格式只用于中文稿。';
 // After the writing turn the producer checks the output the way the rest of the pipeline will: one complete JSON
 // object that meets the claim's frozen delivery rules (contracts/writing-defaults-v1.cjs) and whose notebook the
 // edition accepts. What fails goes back to the writer in the same session with the exact findings, up to
@@ -99,14 +103,14 @@ function jsonProblem(output){
 /**
  * What the producer would refuse in an output: {parsed, notebook, issues, structure}. `issues` are why it does not
  * parse or what the frozen delivery rules refuse; `structure` is what notebookEdition refuses, given its context as
- * `edition`.
+ * `edition`. The edition's locale holds captions to its language's form.
  */
 export function centerOutputProblems(output,writingDefaults,edition=null){
   let result;
   try{result=parseCenterResult(output);}catch{return {parsed:false,notebook:null,issues:['结果不是一个完整的 JSON 对象（'+jsonProblem(output)+'）'],structure:[]};}
   const structure=[];
   if(edition)try{notebookEdition(result,edition);}catch(error){structure.push('结构不符合交付格式：'+String(error.message).replace(/[，；]\s*输出已保留$/,'').slice(0,600));}
-  return {parsed:true,notebook:result?.notebook||null,issues:writingDefaults?defaults.deliveryIssues(result,writingDefaults):[],structure};
+  return {parsed:true,notebook:result?.notebook||null,issues:writingDefaults?defaults.deliveryIssues(result,writingDefaults,{locale:edition?.locale}):[],structure};
 }
 export function deliveryRepairPrompt({issues,notebook=null,locale,source=null,images=null}){
   const blocks=Array.isArray(notebook?.blocks)?notebook.blocks:[];
@@ -121,7 +125,7 @@ export function deliveryRepairPrompt({issues,notebook=null,locale,source=null,im
     source?'图片：沿用原稿的图片，按原稿顺序使用原稿 image 块的同一地址，alt 和图注写成本语言。'
       :'图片：正文图片是 image 块，text 填你实际读到的图片文件本身的公开直接地址（PNG、JPEG、WebP；SVG 和 GIF 由设备转成 PNG），不填网页地址，不编造地址。设备在交稿前下载、核对并登记每张图，你不需要自己导入、登记或看到像素；alt 和图题依据图片所在页面的图说、文件名和上下文写。代码块、表格和文字示意不算图片。',
     '每张图后面紧跟一个 annotation 行：role=caption，targetId 为该图的 id。',
-    '图注恰好写成“'+(english?'Title. Creator, [Source](该图的出处页)，可加前缀 Figure: ':'图：一句图题。作者或机构，[来源名称](该图的出处页)')+'”：图题一句，以句号结束；链接之后不加句号或任何文字；不写许可、说明或引用标号。'+(images?.sourceMode==='actual-object'?'本栏需要读者看到真实对象，每条图注都要有作者或机构和来源链接，示意图和生成图不能代替。':''),
+    '图注恰好写成“'+(english?'Title. Creator, [Source](该图的出处页)，可加前缀 Figure: ':'图：一句图题。作者或机构，[来源名称](该图的出处页)')+'”：图题一句，以句号结束；'+(english?'用英文标点，不写“图：”；':'')+'链接之后不加句号或任何文字；不写许可、说明或引用标号。出处页是图片所在的网页，不是 image 块里的图片文件地址。'+(images?.sourceMode==='actual-object'?'本栏需要读者看到真实对象，每条图注都要有作者或机构和来源链接，示意图和生成图不能代替。':''),
   ]:[];
   return ['上一条回复没有通过交稿检查，本单尚未完成，也没有取消。检查结果：\n'+findings.join('\n'),...guidance,'请在本会话里改正以上各项，其余内容和要求不变，然后从头完整输出最终 JSON 对象；不要只输出改动的部分，也不要附加说明。'].join('\n\n');
 }
@@ -267,6 +271,7 @@ export function centerWritingPrompt({claim,locale,source,writingPolicy,writingSk
   ...(imageTranslationInstructions?[imageTranslationInstructions]:[]),
   ...(verifiedBibliographyInstructions?[verifiedBibliographyInstructions]:[]),
   ...(!imagePlan&&!source?[CENTER_IMAGE_IMPORT_INSTRUCTIONS]:[]),
+  ...(!imagePlan&&/^en(?:-|$)/i.test(String(locale||''))?[CENTER_ENGLISH_CAPTION_INSTRUCTIONS]:[]),
   outputForRecordKind(imagePlan?CENTER_IMAGE_PLAN_OUTPUT:writingSkills.defaults?.baseline.delivery?.format==='notebook-v2-flat'?NOTEBOOK_V2_FLAT_OUTPUT:CENTER_NOTEBOOK_OUTPUT,centerRecordContext({claim,source,writingSkills}).recordKind,{workspaceId:claim.workspaceId}),
  ].join('\n\n');
 }
