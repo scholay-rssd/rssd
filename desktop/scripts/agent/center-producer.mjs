@@ -2,8 +2,9 @@ import {columnWritingInstructions} from '../../../contracts/editorial-column-pol
 import {profiles} from '../../../scripts/site-config.mjs';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
-import {writeFile,readFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {existsSync} from 'node:fs';
+import {mkdir,writeFile,readFile} from 'node:fs/promises';
+import {dirname,join,resolve} from 'node:path';
 import {AgentRegistry,agentEnvironment} from './agent-registry.mjs';
 import {ARTICLE_WRITING_INSTRUCTIONS,ARTICLE_WRITING_POLICY,ARTICLE_WRITING_PRIORITY} from '../../../contracts/article-writing-policy.mjs';
 import {CENTER_NOTEBOOK_OUTPUT,notebookEdition} from './center-notebook.mjs';
@@ -42,10 +43,26 @@ export function formatAcpProcessExit({phase,exitCode,signal,stdoutBytes=0,stderr
   return parts.join('; ');
 }
 // Some agents, Grok Build among them, end the whole turn as `cancelled` when the producer refuses a
-// tool call, instead of carrying on without it. Grok also offers the writer every connector on the
-// owner's account, whatever the producer passes in session/new. After such a turn the producer tells
-// the agent, in the same session, which tool is unavailable and asks for the complete result again.
+// tool call, instead of carrying on without it. After such a turn the producer tells the agent, in the
+// same session, which tool is unavailable and asks for the complete result again.
 export const REFUSED_TOOL_RETRIES=3;
+// Grok Build offers its writer every connector on the owner's account and the MCP servers of the
+// owner's Claude and Cursor configs, whatever session/new passes, and applies the owner's Claude Code
+// allow rules (~/.claude/settings*.json): an MCP tool allowed there runs without asking the producer.
+// Its writer therefore gets a project policy in the order directory that denies every MCP tool,
+// connectors included, every shell command and every edit; deny rules win over those allow rules, and
+// a denied call reaches the agent as a tool error instead of ending the turn. GROK_FOLDER_TRUST=0
+// lets Grok read the policy in a folder nobody trusted. Web search and fetch stay available.
+// Outside a git repository Grok reads project files from its working directory alone. Inside one it
+// reads them in every folder from the repository root down, and without folder trust it would load
+// that repository's hooks, MCP servers and instructions too, so Grok does not write there.
+export const GROK_WRITER_POLICY='[permission]\ndeny = ["MCPTool(*)", "Bash", "Edit", "Write"]\n';
+export function gitRepositoryAbove(directory){
+  for(let folder=resolve(directory);;folder=dirname(folder)){
+    if(existsSync(join(folder,'.git')))return folder;
+    if(dirname(folder)===folder)return null;
+  }
+}
 export function refusedToolLabel(toolCall){
   return redactAcpText(toolCall?.title||toolCall?.kind||'').replace(/\s+/g,' ').trim().slice(0,120)||'未命名工具';
 }
@@ -209,6 +226,12 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
   if(writerModel&&agentId==='claude')env.ANTHROPIC_MODEL=writerModel;
   if(writerModel&&agentId==='codex')env.CODEX_CONFIG=JSON.stringify({...(env.CODEX_CONFIG?JSON.parse(env.CODEX_CONFIG):{}),model:writerModel});
   if(!expectedModel&&agentId==='codex')env.CODEX_CONFIG=JSON.stringify({...(env.CODEX_CONFIG?JSON.parse(env.CODEX_CONFIG):{}),model_reasoning_effort:codexReasoningEffort()});
+  if(agentId==='grok'){
+    if(gitRepositoryAbove(directory))throw Error('Grok 的写作目录在 git 仓库内，在这里它会载入仓库的钩子、MCP 和项目说明，本单没有启动 Grok；请把 Center 主目录放到仓库之外');
+    await mkdir(join(directory,'.grok'),{recursive:true});
+    await writeFile(join(directory,'.grok','config.toml'),GROK_WRITER_POLICY,{mode:0o600});
+    env.GROK_FOLDER_TRUST='0';
+  }
   const child=spawn(launch.command,launch.args,{cwd:directory,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
   const pending=new Map();let sequence=0,sessionId,output='',closed=false,terminalError=null,phase='spawn',exitCode=null,exitSignal=null,stderr='',stdoutBytes=0,refusedTools=[];
   const diagnostics=()=>({phase,exitCode,signal:exitSignal,stdoutBytes,stderr:redactAcpText(stderr)});

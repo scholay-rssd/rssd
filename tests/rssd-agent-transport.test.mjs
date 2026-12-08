@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {REFUSED_TOOL_RETRIES,formatAcpProcessExit,parseCenterEdition,produceCenterEdition,redactAcpText,refusedToolLabel,refusedToolPrompt} from '../desktop/scripts/agent/center-producer.mjs';
+import {GROK_WRITER_POLICY,REFUSED_TOOL_RETRIES,formatAcpProcessExit,gitRepositoryAbove,parseCenterEdition,produceCenterEdition,redactAcpText,refusedToolLabel,refusedToolPrompt} from '../desktop/scripts/agent/center-producer.mjs';
 import {AgentRegistry,packageCommand} from '../desktop/scripts/agent/agent-registry.mjs';
 import {editorialContract} from '../scripts/rssd-editorial-contract.mjs';
 const mountedSkills={snapshotHash:'a'.repeat(64),skills:[{id:'site-writing',version:'fixture-v1',contentHash:'b'.repeat(64),content:'Fixture domain rules'}]};
@@ -163,6 +163,50 @@ test('an agent with a required session mode is switched into it before the promp
  await assert.rejects(run(false),/不提供只读会话模式 ask/);
  const grok=(await new AgentRegistry(join(directory,'agents.json')).definitions()).find(a=>a.id==='grok');
  assert.deepEqual([grok.args,grok.sessionMode],[['agent','stdio'],'ask']);
+});
+
+test('Grok writes under a project policy that denies MCP tools, shell commands and edits, and only outside git repositories',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'rssd-acp-grok-policy-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const script=join(root,'grok.cjs'),seen=join(root,'seen.jsonl');
+ // Records what the agent finds at start: the folder-trust switch and the project policy in its cwd.
+ await writeFile(script,`
+ const fs=require('node:fs'),{createInterface}=require('node:readline');
+ let policy=null;try{policy=fs.readFileSync('.grok/config.toml','utf8');}catch{}
+ fs.appendFileSync(${JSON.stringify(seen)},JSON.stringify({trust:process.env.GROK_FOLDER_TRUST??null,policy})+'\\n');
+ const send=x=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...x})+'\\n');
+ createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);
+ if(m.method==='initialize')send({id:m.id,result:{protocolVersion:1}});
+ if(m.method==='session/new')send({id:m.id,result:{sessionId:'s',modes:{currentModeId:'default',availableModes:[{id:'default'},{id:'ask'}]}}});
+ if(m.method==='session/set_mode')send({id:m.id,result:{}});
+ if(m.method==='session/prompt'){
+  const value={notebook:{version:2,kind:'article',title:'Fixture',skills:[],fields:{},sources:[],blocks:[{id:'body',type:'paragraph',state:'ready',text:'Policy body',sourceIds:[]}]},metadata:{}};
+  send({method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify(value)}}}});
+  send({id:m.id,result:{stopReason:'end_turn'}});}
+ });
+ `);
+ const run=async(agentId,directory)=>{await mkdir(directory,{recursive:true});return produceCenterEdition({directory,agentId,locale:'en',claim:{title:'Synthetic',payload:{brief:'',policy:{}}},writingPolicy:{version:'v',instructions:'i'}},{registry:{launch:async()=>({command:process.execPath,args:[script],env:{},agent:{id:agentId,name:agentId,...(agentId==='grok'?{sessionMode:'ask'}:{})}})},skillSnapshot:fakeSkillSnapshot,timeoutMs:10000});};
+ const seenRuns=async()=>(await readFile(seen,'utf8').catch(()=>'')).trim().split('\n').filter(Boolean).map(line=>JSON.parse(line));
+ assert.equal(GROK_WRITER_POLICY,'[permission]\ndeny = ["MCPTool(*)", "Bash", "Edit", "Write"]\n');
+ const grok=join(root,'grok-order');
+ assert.match((await run('grok',grok)).bodyMarkdown,/Policy body/);
+ assert.deepEqual(await seenRuns(),[{trust:'0',policy:GROK_WRITER_POLICY}]);
+ assert.equal((await stat(join(grok,'.grok','config.toml'))).mode&0o777,0o600);
+ // Other agents are left as they are: no Grok policy and no folder-trust switch.
+ const other=join(root,'other-order');
+ await run('fixture',other);
+ assert.deepEqual((await seenRuns())[1],{trust:process.env.GROK_FOLDER_TRUST??null,policy:null});
+ await assert.rejects(stat(join(other,'.grok')),{code:'ENOENT'});
+ // Inside a git repository Grok would also load the repository's hooks, MCP servers and instructions.
+ const repository=join(root,'repository'),nested=join(repository,'center','jobs','order');
+ await mkdir(join(repository,'.git'),{recursive:true});
+ assert.equal(gitRepositoryAbove(nested),repository);
+ assert.equal(gitRepositoryAbove(grok),null);
+ await assert.rejects(run('grok',nested),/git 仓库内/);
+ await assert.rejects(stat(join(nested,'.grok')),{code:'ENOENT'});
+ assert.equal((await seenRuns()).length,2);
+ // A git worktree or submodule marks its root with a .git file instead of a folder.
+ const worktree=join(root,'worktree');await mkdir(join(worktree,'jobs'),{recursive:true});await writeFile(join(worktree,'.git'),'gitdir: elsewhere\n');
+ assert.equal(gitRepositoryAbove(join(worktree,'jobs')),worktree);
 });
 
 test('a turn that a refused tool call cancelled is continued in the same session, a few times at most',async t=>{
