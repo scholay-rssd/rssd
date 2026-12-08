@@ -69,6 +69,43 @@ test('delivery checks distinguish missing images, captions, and a complete image
  assert.match(contract.deliveryIssues({blocks:[image,caption('图：一组对勾图标。某设计者，[本站](https://example.org/api/rssd/v1/media/abc/raw)')]},d).join(),/出处页/);
  assert.match(contract.deliveryIssues({blocks:[image,caption('图标实际样本及来源')]},d).join(),/只能写一句图题/);
 });
+test('a caption links the source page of its picture, not a picture file',()=>{
+ const d=resolveWritingDefaults(fixtureCatalog(),'design','icons'),file='https://example.org/icon.png',page='https://example.org/icons/check';
+ const image=(id,text)=>({id,type:'image',state:'ready',text,alt:'白底并列展示空心圆与实心圆内的对勾图标轮廓'});
+ const caption=(id,link)=>({type:'annotation',role:'caption',targetId:id,state:'ready',text:'图：一组对勾图标。某设计者，[Example]('+link+')'});
+ const check=link=>contract.deliveryIssues({blocks:[image('icon',file),caption('icon',link)]},d);
+ assert.deepEqual(check(page),[]);
+ // Importing the picture would turn each of these links into this Center's media URL.
+ assert.deepEqual(check(file),['图注的来源链接须指向该图自己的出处页，不能是图片文件的地址：icon']);
+ assert.deepEqual(check(file+'?raw=true'),['图注的来源链接须指向该图自己的出处页，不能是图片文件的地址：icon']);
+ assert.deepEqual(contract.deliveryIssues({blocks:[image('icon',file),caption('icon','https://example.org/cross.png'),image('cross','https://example.org/cross.png'),caption('cross',page)]},d),['图注的来源链接须指向该图自己的出处页，不能是图片文件的地址：icon']);
+ // After the import the picture and the link are both this Center's media URL, and the message is the media one, as before.
+ const media='https://center.example/api/rssd/v1/media/abc/raw';
+ assert.deepEqual(contract.deliveryIssues({blocks:[image('icon',media),caption('icon',media)]},d),['图注的来源链接须指向该图自己的出处页，不能是本站媒体地址：icon']);
+ const body=link=>'# 标题\n\n![白底并列展示空心圆与实心圆内的对勾图标轮廓]('+file+')\n\n'+caption('icon',link).text+'\n';
+ assert.deepEqual(contract.markdownDeliveryIssues(body(page),d),[]);
+ assert.deepEqual(contract.markdownDeliveryIssues(body(file),d),['图注的来源链接须指向该图自己的出处页，不能是图片文件的地址：'+file]);
+});
+test('a caller that names the edition\'s language gets captions in that language\'s form',()=>{
+ const d=resolveWritingDefaults(fixtureCatalog(),'design','icons'),link='[Example](https://example.org/icons/check)';
+ const image={id:'icon',type:'image',state:'ready',text:'https://example.org/icon.png',alt:'白底并列展示空心圆与实心圆内的对勾图标轮廓'};
+ const check=(text,options)=>contract.deliveryIssues({blocks:[image,{type:'annotation',role:'caption',targetId:'icon',state:'ready',text}]},d,options);
+ const zh='图：一组对勾图标。某设计者，'+link,en='Figure: A set of check icons. A designer, '+link;
+ const labelled='图：A set of check icons. A designer, '+link,mixed='图：A set of check icons。A designer，'+link;
+ // Without a locale either form passes, as before; Center does not pass one yet.
+ for(const text of [zh,en,labelled,mixed])assert.deepEqual(check(text),[]);
+ for(const locale of ['en','en-US'])for(const text of [en,en.replace('Figure: ','')])assert.deepEqual(check(text,{locale}),[]);
+ for(const text of [labelled,mixed,zh])assert.deepEqual(check(text,{locale:'en'}),['英文稿的图注须用英文格式（Title. Creator, [Source](出处页)，可加 Figure: 前缀），不写“图：”，不用中文标点：icon']);
+ assert.deepEqual(check(zh,{locale:'zh-CN'}),[]);
+ assert.deepEqual(check(en,{locale:'zh-CN'}),['中文稿的图注须用中文格式（图：图题。作者，[来源](出处页)）：icon']);
+ // A caption that fits neither form gets the general message, and a language without a form of its own takes either.
+ assert.match(check('图：A set of check icons',{locale:'en'}).join(),/只能写一句图题/);
+ assert.deepEqual(check(labelled,{locale:'ja'}),[]);
+ const body=text=>'# Title\n\n![白底并列展示空心圆与实心圆内的对勾图标轮廓](https://example.org/icon.png)\n\n'+text+'\n';
+ assert.deepEqual(contract.markdownDeliveryIssues(body(labelled),d),[]);
+ assert.deepEqual(contract.markdownDeliveryIssues(body(en),d,{locale:'en'}),[]);
+ assert.match(contract.markdownDeliveryIssues(body(labelled),d,{locale:'en'}).join(),/英文稿的图注须用英文格式/);
+});
 test('an animal section needs three different pictures, and a title-only caption passes only where pictures may be drawn',()=>{
  const c=fixtureCatalog(),cat=resolveWritingDefaults(c,'pets','daily-cat'),news=resolveWritingDefaults(c,'pets','pet-news');
  assert.equal(cat.images.minimum,3);assert.equal(cat.images.sourceMode,'actual-object');assert.equal(news.images.minimum,1);
@@ -84,6 +121,8 @@ test('a snapshot frozen under delivery version 1 keeps its earlier checks',()=>{
  const old={...body,delivery:{version:1,format:'notebook-v2-flat',altLength:true}},legacy={...old,hash:contract.hash(old)};
  const image={id:'icon',type:'image',state:'ready',text:'https://example.org/icon.png',alt:'白底并列展示空心圆与实心圆内的对勾图标轮廓'};
  assert.deepEqual(contract.deliveryIssues({blocks:[image,{type:'annotation',role:'caption',targetId:'icon',state:'ready',text:'图标实际样本及来源'}]},legacy),[]);
+ // Nor do the caption checks added to version 2 later, whatever language the caller names.
+ assert.deepEqual(contract.deliveryIssues({blocks:[image,{type:'annotation',role:'caption',targetId:'icon',state:'ready',text:'图：Icons. A designer, [Example](https://example.org/icon.png)'}]},legacy,{locale:'en'}),[]);
  const broken={...old,delivery:{version:2,format:'notebook-v2-flat',altLength:true}};
  assert.throws(()=>contract.snapshot({...broken,hash:contract.hash(broken)}),/交付检查版本/);
 });
