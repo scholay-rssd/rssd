@@ -84,7 +84,8 @@
   - `GET /api/rssd/v1/external-posts?workspaceId=…&since=…`：按空间列出，最新在前，分页。每条带上 `actorName`（连 `rssd_workers` 取 `name`），插件不用另查。
 - **能力位**：在空间的 capabilities（`editorial.cjs` 里的那组）加 `external-posts-v1`。
   插件只在看到它时才显示外发功能和发请求。
-- **空间指纹**：`editorial.cjs` 里的空间指纹要把新表算进去，否则插件察觉不到新记录。
+- **空间指纹不用改**：`editorial.cjs` 里的 `entriesStamp` 只是 `entries()` 的缓存键，而 `entries()` 不读外发记录。
+  插件通过 `GET /external-posts` 单独读取新记录。
 - **管理界面**：`apps/frontend/src/components/rssd/works.tsx` 的作品详情显示外发历史：
   平台、类型（复制 / 导出 / 已发）、版本、谁（设备密钥名字）、何时、链接；当前版本比外发版本新时标出"平台上是旧版"。
 - 限流照 `/annotations` 的做法。
@@ -124,7 +125,7 @@
 ## 合并顺序
 
 1. rssd：`contracts/external-posts.mjs` 和测试。
-2. rssd-center：表、接口、能力位、空间指纹、管理界面，引用协议。
+2. rssd-center：表、接口、能力位、管理界面，引用协议。
 3. rssd-obsidian：客户端、自动记录、手动标记、显示和筛选。
 4. 指针由 `Move submodule pins` 工作流自动移动。
 
