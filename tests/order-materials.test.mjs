@@ -160,6 +160,10 @@ test('unescaped quotes inside Chinese prose are repaired only when reading',asyn
   const fixed=repairInlineQuotes(broken);assert.equal(fixed.count,4);
   const r=parseCenterResult(broken);assert.equal(r.summary,'拒绝“两者独立”的零假设');assert.equal(r.notebook.blocks[0].text,'与“期望”比较');
   assert.throws(()=>parseCenterResult('{"title": }'),/完整的文章 JSON/);
+  // Nothing is repaired after a complete object: the next object or prose would be read into it under a mixed key.
+  const whole=broken.replace('拒绝"两者独立"的零假设','拒绝两者独立的零假设').replace('与"期望"比较','与期望比较');
+  assert.throws(()=>repairInlineQuotes(whole+'{"version":"1.0"}'));
+  assert.throws(()=>repairInlineQuotes(whole+'\n以上是"最终稿"。'));
 });
 
 test('an interface demonstration is declared as a stage line with a scene name',()=>{

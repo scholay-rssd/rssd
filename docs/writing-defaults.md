@@ -204,6 +204,15 @@ whole answer has arrived: at the time limit, when the writer exits, or when it
 answers with an error. The producer then uses the output if it passes every
 check, and the evidence names how the turn ended (`turnEnd`).
 
+An output parses when it ends with one complete article object. Before the
+object there may be a short plain preface, or earlier copies of the same answer:
+Grok Build retries a model call whose stream stalls, the model writes its answer
+again from the start, and what it had already streamed stays in the output. The
+last copy counts if it is complete, and the copies before it, cut off or complete,
+are set aside. Text after the object still fails, apart from at most two stray
+closing braces. Plain quotes inside prose are repaired when reading, but never
+after the object has closed, so nothing that follows it is read into it.
+
 `--resume` uses a kept output only through its evidence. Some outputs of the
 same demand and generation it cannot use, and it sets those aside instead of
 failing on them at every attempt:
