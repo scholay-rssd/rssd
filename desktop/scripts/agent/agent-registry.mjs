@@ -17,7 +17,8 @@ export const AGENTS = [
  // its default mode, so the producer's read-only policy holds without a restricted mode.
  {id:'agy',name:'Antigravity',command:'agy',args:['acp'],docs:'https://antigravity.google/docs/cli',loginCommand:'agy'},
  // Grok Build runs shell commands without asking the ACP client for permission, so it is only launched
- // in its read-only Ask mode, where it has no tool that executes or writes.
+ // in its read-only Ask mode, where it has no tool that executes or writes. Ask mode still offers MCP
+ // tools; the producer denies those with a project policy (GROK_WRITER_POLICY in center-producer.mjs).
  {id:'grok',name:'Grok Build',command:'grok',args:['agent','stdio'],sessionMode:'ask',docs:'https://docs.grok.com/build/cli/headless-scripting',loginCommand:'grok login'},
  {id:'gemini',name:'Gemini CLI',command:'gemini',args:['--acp'],docs:'https://geminicli.com/docs/get-started/authentication/',loginCommand:'gemini'},
  {id:'copilot',name:'GitHub Copilot',command:'copilot',args:['--acp','--stdio'],docs:'https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-getting-started',loginCommand:'copilot login'},
