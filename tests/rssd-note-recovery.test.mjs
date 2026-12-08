@@ -32,10 +32,14 @@ test('recoverable flat notes keep the raw output, private text, and device signa
  assert.deepEqual((await recoverPersistedCenterEdition({directory,locale:'zh-CN',...context})).repair,result.repair);
 });
 
-test('ambiguous or mixed invalid note structures remain blocked without a repair record',async t=>{
+test('ambiguous or mixed invalid note structures are not guessed: the output is set aside with its evidence, without a repair record',async t=>{
  const value=draft();value.notebook.blockNotes.second={supplement:'保留',unexpected:'不可猜测'};
  const {directory,output}=await saved(t,value);
- await assert.rejects(recoverPersistedCenterEdition({directory,locale:'zh-CN',...context}),{code:'generation_unrecoverable'});
- assert.equal(await readFile(join(directory,'zh-CN.agent-output.txt'),'utf8'),output);
+ const result=await recoverPersistedCenterEdition({directory,locale:'zh-CN',...context});
+ assert.equal(result.edition,null);assert.equal(result.recovered,false);
+ assert.match(result.rejected.issues[0],/^保留的模型输出无法按原证明解析/);
+ assert.equal(await readFile(join(directory,result.rejected.output),'utf8'),output);
+ assert.ok(result.rejected.evidence);
+ await assert.rejects(readFile(join(directory,'zh-CN.agent-output.txt')),{code:'ENOENT'});
  await assert.rejects(readFile(join(directory,'zh-CN.normalization.json')),{code:'ENOENT'});
 });

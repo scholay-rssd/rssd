@@ -1,7 +1,8 @@
 // rssd#196: a later locale whose model output broke the frozen delivery rules was
 // refused by the producer before any generation evidence was written. The same
-// generation must be able to write that locale again, while every other output
-// without evidence still stops without a rerun.
+// generation must be able to write that locale again. An output without evidence
+// that passes those rules is set aside too (tests/rssd-retained-output-recovery.test.mjs);
+// only one without the intact frozen rules of this generation still stops without a rerun.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
@@ -54,10 +55,10 @@ test('an unparseable output refused under the frozen rules is set aside too',asy
   assert.equal(result.recovered,false);assert.match(result.rejected.issues.join(),/不是可解析的结果/);
 });
 
-test('outputs without evidence that cannot be shown to break the frozen rules still stop without a rerun',async t=>{
+test('outputs without evidence and without the intact frozen rules of this generation still stop without a rerun',async t=>{
   for(const [label,options] of [
-    ['output passes the rules',{raw:valid}],
     ['no frozen rules snapshot',{raw:broken,snapshot:false}],
+    ['no frozen rules snapshot, output passes',{raw:valid,snapshot:false}],
     ['snapshot of another generation',{raw:broken,generation:2}],
     ['snapshot altered after it was frozen',{raw:broken,tamper:true}],
   ]){

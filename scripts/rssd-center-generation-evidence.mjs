@@ -47,8 +47,11 @@ export function authenticGenerationSignature(signature,{agentId}={}){
   return true;
 }
 
-export function generationEvidenceRecord({locale,sectionId,origin,workspaceId,output,signature,source,agentId,demandId,generation,workerId}){
+// turnEnd names how a turn ended that the producer still took its output from (TURN_END_CODES in
+// center-producer.mjs, e.g. acp_timeout); a turn that ended normally records none.
+export function generationEvidenceRecord({locale,sectionId,origin,workspaceId,output,signature,source,agentId,demandId,generation,workerId,turnEnd}){
   if(!authenticGenerationSignature(signature,{agentId}))fail('设备记录的生成证明缺少真实会话签名，不能从正文伪造','generation_evidence_invalid');
+  if(turnEnd!==undefined&&!/^[a-z_]{1,40}$/.test(String(turnEnd)))fail('生成证明的回合结束方式无效','generation_evidence_invalid');
   protocol.locale(locale);
   return {
     version:1,
@@ -62,12 +65,13 @@ export function generationEvidenceRecord({locale,sectionId,origin,workspaceId,ou
     signature:structuredClone(signature),
     sourceBind:sourceBindFrom(source),
     taskBind:taskBindFrom({demandId,generation,workerId}),
+    ...(turnEnd?{turnEnd}:{}),
   };
 }
 
-export async function persistGenerationEvidence({directory,locale,sectionId,origin,workspaceId,output,signature,source,agentId,demandId,generation,workerId}){
+export async function persistGenerationEvidence({directory,locale,sectionId,origin,workspaceId,output,signature,source,agentId,demandId,generation,workerId,turnEnd}){
   const file=join(directory,locale+'.generation-evidence.json');
-  const record=generationEvidenceRecord({locale,sectionId,origin,workspaceId,output,signature,source,agentId,demandId,generation,workerId});
+  const record=generationEvidenceRecord({locale,sectionId,origin,workspaceId,output,signature,source,agentId,demandId,generation,workerId,turnEnd});
   const prior=await readJson(file);
   if(prior&&protocol.canonical(prior)!==protocol.canonical(record))fail('已有生成证明与本次会话不一致，已保留等待核对');
   if(!prior)await writeCenterJson(file,record);
@@ -75,37 +79,47 @@ export async function persistGenerationEvidence({directory,locale,sectionId,orig
 }
 
 export const REJECTED_OUTPUT_KIND='center-rejected-output';
+// Recorded for an output that passes the frozen rules but has no generation evidence.
+export const MISSING_EVIDENCE_ISSUE='没有生成证明：写作会话在设备确认这份输出之前就结束了，不能从正文补签';
 
-// The producer checks a model output against the frozen delivery rules before it
-// records generation evidence. An output kept without evidence that breaks those
-// same rules was therefore refused by the producer itself and never submitted:
-// it is set aside with a record, and the same generation may write that locale
-// again. Any other output without evidence stays an unrecoverable stop.
-async function quarantineRejectedOutput({directory,locale,raw,demandId,generation}){
+// writing-skills.json when it is the intact snapshot frozen for this demand and generation, else null.
+async function frozenSnapshot({directory,demandId,generation}){
   let snapshot;try{snapshot=JSON.parse(await readText(join(directory,'writing-skills.json')));}catch{return null;}
   if(snapshot?.version!==3||!snapshot.defaults||snapshot.demandId!==demandId||snapshot.generation!==generation)return null;
-  const {snapshotHash,...body}=snapshot;if(snapshotHash!==protocol.hash(body))return null;
-  const {parseCenterResult}=await import('../desktop/scripts/agent/center-producer.mjs');
-  let issues;try{issues=writingDefaults.deliveryIssues(parseCenterResult(raw),snapshot.defaults);}catch(error){issues=['模型输出不是可解析的结果：'+String(error.message).slice(0,200)];}
-  if(!Array.isArray(issues)||!issues.length)return null;
+  const {snapshotHash,...body}=snapshot;
+  return snapshotHash===protocol.hash(body)?snapshot:null;
+}
+
+// A retained output of this job that resume cannot use is set aside, so that resume does not fail on it the same
+// way every time: its bytes, and its generation evidence when it has some, are kept under new names beside a record
+// of why, and the same generation writes the locale again. Nothing is signed or edited, and no accepted edition is
+// touched. A record already on disk for the same bytes is an earlier set-aside that stopped before it moved them.
+async function setAsideOutput({directory,locale,raw,demandId,generation,issues,snapshotHash=null,evidence=false}){
   const outputSha256=protocol.hash(raw),tag=outputSha256.slice(0,16);
-  const record={version:1,kind:REJECTED_OUTPUT_KIND,locale,demandId,generation,outputSha256,writingSkillSnapshotHash:snapshotHash,issues:issues.map(issue=>String(issue).slice(0,500)).slice(0,20),output:locale+'.agent-output.rejected-'+tag+'.txt'};
+  const record={version:1,kind:REJECTED_OUTPUT_KIND,locale,demandId,generation,outputSha256,...(snapshotHash?{writingSkillSnapshotHash:snapshotHash}:{}),issues:issues.map(issue=>String(issue).slice(0,500)).slice(0,20),output:locale+'.agent-output.rejected-'+tag+'.txt',...(evidence?{evidence:locale+'.generation-evidence.rejected-'+tag+'.json'}:{})};
   const recordFile=join(directory,locale+'.rejected-output-'+tag+'.json'),prior=await readJson(recordFile);
-  if(prior&&protocol.canonical(prior)!==protocol.canonical(record))fail('已有作废记录与保留的模型输出不一致，已保留等待核对');
+  if(prior&&(prior.kind!==REJECTED_OUTPUT_KIND||prior.outputSha256!==outputSha256||prior.locale!==locale||prior.demandId!==demandId||prior.generation!==generation))fail('已有作废记录与保留的模型输出不一致，已保留等待核对');
   if(!prior)await writeCenterJson(recordFile,record);
+  if(evidence)await rename(join(directory,locale+'.generation-evidence.json'),join(directory,record.evidence));
   await rename(join(directory,locale+'.agent-output.txt'),join(directory,record.output));
-  return record;
+  return prior||record;
 }
 
 export async function recoverPersistedCenterEdition({directory,locale,source,origin,workspaceId,sectionId,agentId,demandId,generation,workerId,sourceHash,strictRegisteredImages=false}){
   const raw=await readText(join(directory,locale+'.agent-output.txt'));
   const evidence=await readJson(join(directory,locale+'.generation-evidence.json'));
   if(!raw)return {edition:null,recovered:false};
+  const {parseCenterEdition,parseCenterResult}=await import('../desktop/scripts/agent/center-producer.mjs');
   if(!evidence){
     if(await readText(join(directory,locale+'.image-plan.json'))!=null)return {edition:null,recovered:false};
-    const rejected=await quarantineRejectedOutput({directory,locale,raw,demandId,generation});
-    if(rejected)return {edition:null,recovered:false,rejected};
-    fail('保留的模型输出缺少设备记录的生成证明，不能从正文伪造签名，也不得重跑模型');
+    // The producer records evidence for every output it uses, so an output without any was never used or
+    // submitted. Beside the rules frozen for this demand and generation it is set aside: it broke them (rssd#196),
+    // or its session ended before the producer accepted it, as when a turn timed out after the whole answer had
+    // arrived. No signature is made from the body. Without that snapshot nothing shows whose output it is.
+    const snapshot=await frozenSnapshot({directory,demandId,generation});
+    if(!snapshot)fail('保留的模型输出缺少设备记录的生成证明，不能从正文伪造签名，也不得重跑模型');
+    let issues;try{issues=writingDefaults.deliveryIssues(parseCenterResult(raw),snapshot.defaults);}catch(error){issues=['模型输出不是可解析的结果：'+String(error.message).slice(0,200)];}
+    return {edition:null,recovered:false,rejected:await setAsideOutput({directory,locale,raw,demandId,generation,snapshotHash:snapshot.snapshotHash,issues:issues.length?issues:[MISSING_EVIDENCE_ISSUE]})};
   }
   if(evidence.kind!==GENERATION_EVIDENCE_KIND||evidence.notFromAgentBody!==true||evidence.version!==1)fail('生成证明格式无效，不能恢复');
   if(evidence.outputSha256!==protocol.hash(raw))fail('保留的模型输出与生成证明不一致，不能恢复');
@@ -117,7 +131,14 @@ export async function recoverPersistedCenterEdition({directory,locale,source,ori
   const expectedBind=sourceBindFrom(source);
   if(protocol.canonical(evidence.sourceBind)!==protocol.canonical(expectedBind))fail('生成证明的原稿绑定与当前 source 不一致，不能恢复');
   if(sourceHash&&evidence.sourceBind.hash!==sourceHash)fail('生成证明的原稿 hash 与当前 demand 绑定不一致，不能恢复');
-  const {parseCenterEdition,parseCenterResult}=await import('../desktop/scripts/agent/center-producer.mjs');
+  // From here the output is this session's. An output signed before the producer ran the frozen rules first
+  // (before rssd#236) can break them, and the worker would refuse the recovered edition on every resume.
+  const snapshot=await frozenSnapshot({directory,demandId,generation});
+  if(snapshot){
+    let result=null;try{result=parseCenterResult(raw);}catch{}
+    const issues=result?writingDefaults.deliveryIssues(result,snapshot.defaults):[];
+    if(issues.length)return {edition:null,recovered:false,rejected:await setAsideOutput({directory,locale,raw,demandId,generation,snapshotHash:snapshot.snapshotHash,issues,evidence:true})};
+  }
   const {centerRecordContext}=await import('../desktop/scripts/agent/center-record.mjs');
   const recordContext=centerRecordContext({claim:{id:demandId,workspaceId:evidence.workspaceId,sectionId:sectionId||evidence.sectionId},source});
   let extraMediaIds=[];try{extraMediaIds=JSON.parse(await readFile(join(directory,'order-materials.json'),'utf8')).pages.flatMap(page=>page.images.map(image=>image.id));}catch(error){if(error.code!=='ENOENT')throw error;}
@@ -141,13 +162,18 @@ export async function recoverPersistedCenterEdition({directory,locale,source,ori
       if(!repaired.length)throw originalError;
       edition=parseCenterEdition(JSON.stringify(parsed),context);
       repair={version:1,kind:'wrap-flat-block-notes',originalOutputSha256:evidence.outputSha256,blockIds:repaired};
-      const file=join(directory,locale+'.normalization.json'),prior=await readJson(file);
-      if(prior&&protocol.canonical(prior)!==protocol.canonical(repair))fail('原备注修复记录不一致，已保留等待核对');
-      if(!prior)await writeCenterJson(file,repair);
     }
   }catch(error){
     if(error.code===GENERATION_UNRECOVERABLE)throw error;
-    fail('保留的模型输出无法按原证明解析，不能重跑模型');
+    // It cannot be read under its evidence: it never parsed in its session (the producer puts that back to the
+    // writer first), or its notebook breaks the format. Every resume would fail on it the same way, so it is set
+    // aside with its evidence and the locale is written again.
+    return {edition:null,recovered:false,rejected:await setAsideOutput({directory,locale,raw,demandId,generation,snapshotHash:snapshot?.snapshotHash,issues:['保留的模型输出无法按原证明解析：'+String(error.message).slice(0,400)],evidence:true})};
+  }
+  if(repair){
+    const file=join(directory,locale+'.normalization.json'),prior=await readJson(file);
+    if(prior&&protocol.canonical(prior)!==protocol.canonical(repair))fail('原备注修复记录不一致，已保留等待核对');
+    if(!prior)await writeCenterJson(file,repair);
   }
   return {edition,recovered:true,evidence,...(repair?{repair}:{})};
 }

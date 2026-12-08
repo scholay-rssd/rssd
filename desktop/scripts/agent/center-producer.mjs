@@ -74,10 +74,18 @@ export function refusedToolPrompt(tools){
 // Build among them, conclude they cannot add one and leave it out or draw a code block instead.
 export const CENTER_IMAGE_IMPORT_INSTRUCTIONS='正文图片由设备导入。image.text 填图片文件本身的公开直接地址（PNG、JPEG、WebP；SVG 和 GIF 由设备转成 PNG），不填图片所在网页的地址；本单已登记的 /api/rssd/v1/media/<id>/raw 照常使用。交稿后设备下载每张图、核对文件并登记到本篇；写作规则里的“已经导入并与本篇绑定”“真实文件、可解码内容”由这一步完成，你不需要自己下载、导入或登记，也不需要看到像素。alt 和图题依据图片所在页面的图说、文件名和上下文写，不描写没有依据的画面细节。代码块、表格和文字示意不是图片，栏目要求的图片张数只数 image 块。图注按交付检查逐字核对，链接之后不加句号或其他文字。';
 // After the writing turn the producer checks the output the way the rest of the pipeline will: one complete JSON
-// object that meets the claim's frozen delivery rules (contracts/writing-defaults-v1.cjs). What fails goes back to
-// the writer in the same session with the exact findings, up to DELIVERY_REPAIR_TURNS times; only the last turn's
-// output counts. A missing body picture or a full stop after a caption's link would otherwise cost a whole new run.
+// object that meets the claim's frozen delivery rules (contracts/writing-defaults-v1.cjs) and whose notebook the
+// edition accepts. What fails goes back to the writer in the same session with the exact findings, up to
+// DELIVERY_REPAIR_TURNS times; only the last turn's output counts. A missing body picture, a full stop after a
+// caption's link or internal notes wrapped once too often would otherwise cost a whole new run.
 export const DELIVERY_REPAIR_TURNS=2;
+// A turn can also end without a stop reason after the writer has sent its whole answer: Grok Build has run past the
+// time limit with a complete article in hand, and a writer can exit, or answer the prompt with an error, after its
+// last chunk. The output as it stood is still this session's. If it passes every check, it is used, a
+// turn_ended_early event is emitted, and its generation evidence names how the turn ended (turnEnd). Otherwise the
+// turn fails as before, without evidence, and --resume sets the output aside. A turn that never ended gets no
+// repair turn.
+export const TURN_END_CODES=Object.freeze(['acp_timeout','acp_exited','acp_rpc']);
 function jsonProblem(output){
   const raw=String(output||'').trim(),start=raw.indexOf('{');
   if(start<0)return '回复里没有 JSON 对象';
@@ -88,11 +96,17 @@ function jsonProblem(output){
   }
   return '对象前后有多余的文字或围栏';
 }
-/** What the producer would refuse in an output: {parsed, notebook, issues}. */
-export function centerOutputProblems(output,writingDefaults){
+/**
+ * What the producer would refuse in an output: {parsed, notebook, issues, structure}. `issues` are why it does not
+ * parse or what the frozen delivery rules refuse; `structure` is what notebookEdition refuses, given its context as
+ * `edition`.
+ */
+export function centerOutputProblems(output,writingDefaults,edition=null){
   let result;
-  try{result=parseCenterResult(output);}catch{return {parsed:false,notebook:null,issues:['结果不是一个完整的 JSON 对象（'+jsonProblem(output)+'）']};}
-  return {parsed:true,notebook:result?.notebook||null,issues:writingDefaults?defaults.deliveryIssues(result,writingDefaults):[]};
+  try{result=parseCenterResult(output);}catch{return {parsed:false,notebook:null,issues:['结果不是一个完整的 JSON 对象（'+jsonProblem(output)+'）'],structure:[]};}
+  const structure=[];
+  if(edition)try{notebookEdition(result,edition);}catch(error){structure.push('结构不符合交付格式：'+String(error.message).replace(/[，；]\s*输出已保留$/,'').slice(0,600));}
+  return {parsed:true,notebook:result?.notebook||null,issues:writingDefaults?defaults.deliveryIssues(result,writingDefaults):[],structure};
 }
 export function deliveryRepairPrompt({issues,notebook=null,locale,source=null,images=null}){
   const blocks=Array.isArray(notebook?.blocks)?notebook.blocks:[];
@@ -276,7 +290,8 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
     env.GROK_FOLDER_TRUST='0';
   }
   const child=spawn(launch.command,launch.args,{cwd:directory,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
-  const pending=new Map();let sequence=0,sessionId,output='',closed=false,terminalError=null,phase='spawn',exitCode=null,exitSignal=null,stderr='',stdoutBytes=0,refusedTools=[];
+  // `frozen` stops later chunks from changing the output of a turn that ended early (TURN_END_CODES).
+  const pending=new Map();let sequence=0,sessionId,output='',frozen=false,closed=false,terminalError=null,phase='spawn',exitCode=null,exitSignal=null,stderr='',stdoutBytes=0,refusedTools=[];
   const diagnostics=()=>({phase,exitCode,signal:exitSignal,stdoutBytes,stderr:redactAcpText(stderr)});
   const processExitError=spawnError=>{
     const error=Error(formatAcpProcessExit({...diagnostics(),spawnError:spawnError?.message}));
@@ -301,7 +316,7 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
     if(message.method==='session/update'){
       if(message.params?.sessionId!==sessionId)return;
       const update=message.params.update;
-      if(update?.sessionUpdate==='agent_message_chunk'&&update.content?.type==='text'){output+=update.content.text;onEvent({type:'agent_output',characters:output.length});}
+      if(update?.sessionUpdate==='agent_message_chunk'&&update.content?.type==='text'&&!frozen){output+=update.content.text;onEvent({type:'agent_output',characters:output.length});}
       return;
     }
     if(message.method==='session/request_permission'){
@@ -381,33 +396,50 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
     phase='session/prompt';
     const prompt=centerWritingPrompt({claim,locale,source,writingPolicy,writingSkills,imagePlan,verifiedSourcePrompt,imageTranslationInstructions,verifiedBibliographyInstructions,persona,orderMaterials});
     await writeFile(join(directory,locale+'.prompt.txt'),prompt,{mode:0o600});
-    const result=await promptTurn(prompt);
+    const edition={source,locale,sectionId:claim.sectionId,topicSignature:topicSignature(claim),origin,workspaceId:claim.workspaceId,...recordContext,strictRegisteredImages:claim.kind==='translate',extraMediaIds:orderMaterials?orderMaterials.receipt.pages.flatMap(page=>page.images.map(image=>image.id)):[]};
+    const check=text=>centerOutputProblems(text,writingSkills.defaults,edition),findings=p=>[...p.issues,...p.structure];
+    // A writing or repair turn that ends early (TURN_END_CODES) keeps the output as it stood; the agent is told to stop.
+    let cut=null;
+    const answer=async text=>{
+      try{return await promptTurn(text);}
+      catch(error){
+        if(imagePlan||!TURN_END_CODES.includes(error.code))throw error;
+        cut=error;frozen=true;send({jsonrpc:'2.0',method:'session/cancel',params:{sessionId}});
+        return {stopReason:null};
+      }
+    };
+    const result=await answer(prompt);
     phase='complete';
     if(result.stopReason==='cancelled')throw stopped();
     // Each refused attempt is kept beside the final output as <locale>.agent-output.attempt-<n>.txt.
-    let problems=imagePlan?null:centerOutputProblems(output,writingSkills.defaults),parsedOnce=Boolean(problems?.parsed);
-    for(let turn=1;problems?.issues.length&&turn<=DELIVERY_REPAIR_TURNS;turn++){
+    let problems=imagePlan?null:check(output),parsedOnce=Boolean(problems?.parsed);
+    for(let turn=1;!cut&&problems&&findings(problems).length&&turn<=DELIVERY_REPAIR_TURNS;turn++){
       await writeFile(join(directory,locale+'.agent-output.attempt-'+turn+'.txt'),output,{mode:0o600});
-      onEvent({type:'delivery_repair',locale,turn,issues:problems.issues});
-      phase='session/repair';const repair=deliveryRepairPrompt({issues:problems.issues,notebook:problems.notebook,locale,source,images:writingSkills.defaults?.images});output='';
-      const reply=await promptTurn(repair);
+      onEvent({type:'delivery_repair',locale,turn,issues:findings(problems)});
+      phase='session/repair';const repair=deliveryRepairPrompt({issues:findings(problems),notebook:problems.notebook,locale,source,images:writingSkills.defaults?.images});output='';
+      const reply=await answer(repair);
       phase='complete';
       if(reply.stopReason==='cancelled')throw stopped();
-      problems=centerOutputProblems(output,writingSkills.defaults);parsedOnce||=problems.parsed;
+      problems=check(output);parsedOnce||=problems.parsed;
+    }
+    if(cut){
+      if(findings(problems).length)throw cut;
+      onEvent({type:'turn_ended_early',locale,turnEnd:cut.code});
     }
     const signature={runId,agentId,agentName:launch.agent?.name||agentId,startedAt,completedAt:new Date().toISOString(),action:claim.kind||'write',status:'completed',modelId,modelName,writingSkillSnapshotHash:writingSkills.snapshotHash,writingSkills:writingSkills.skills.map(({id,version,contentHash})=>({id,version,contentHash})),...(writingSkills.defaults?{writingDefaults:{version:writingSkills.defaults.baseline.version,baselineHash:writingSkills.defaults.baselineHash,catalogHash:writingSkills.defaults.baseline.catalogHash,sourceCommit:writingSkills.defaults.baseline.source.commit,adjustmentHash:defaults.hash(writingSkills.defaults.adjustment),adjustmentOrigin:writingSkills.defaults.adjustment.origin,...(writingSkills.defaults.adjustment.images?{imageAdjustment:writingSkills.defaults.adjustment.images}:{}),...(writingSkills.defaults.adjustment.bodyLength?{bodyLengthAdjustment:writingSkills.defaults.adjustment.bodyLength}:{})}}:{})};
     await writeFile(join(directory,locale+'.agent-output.txt'),output,{mode:0o600});
     if(!imagePlan){
-      // Generation evidence is recorded for an output the producer accepts, and for one that never parsed in
-      // this session, so a formatting slip stays recoverable. An output that still breaks the frozen delivery
-      // rules, or that a repair turn left unparseable, gets none: --resume sets it aside and the same generation
-      // writes the locale again (rssd#196, docs/writing-defaults.md).
+      // Generation evidence is recorded for an output that parses and meets the frozen delivery rules, and for one
+      // that never parsed in this session. An output that still breaks the rules, or that a repair turn left
+      // unparseable, gets none. --resume uses an output only through its evidence, and sets aside one it cannot use
+      // (rssd#196, docs/writing-defaults.md). After a turn that ended early, only an output that passed every check
+      // gets here.
       if(problems.issues.length&&parsedOnce)throw Object.assign(Error(problems.issues.join('；')),{code:'writing_delivery_incomplete'});
       if(origin&&claim?.workspaceId){
         const {persistGenerationEvidence}=await import('../../../scripts/rssd-center-generation-evidence.mjs');
-        await persistGenerationEvidence({directory,locale,sectionId:claim.sectionId,origin,workspaceId:claim.workspaceId,output,signature,source,agentId,demandId:claim.id,generation:claim.generation,workerId:claim.workerId||claim.payload?.storeOnlyWorkerId});
+        await persistGenerationEvidence({directory,locale,sectionId:claim.sectionId,origin,workspaceId:claim.workspaceId,output,signature,source,agentId,demandId:claim.id,generation:claim.generation,workerId:claim.workerId||claim.payload?.storeOnlyWorkerId,...(cut?{turnEnd:cut.code}:{})});
       }
-      return parseCenterEdition(output,{source,locale,sectionId:claim.sectionId,signature,topicSignature:topicSignature(claim),origin,workspaceId:claim.workspaceId,...recordContext,strictRegisteredImages:claim.kind==='translate',extraMediaIds:orderMaterials?orderMaterials.receipt.pages.flatMap(page=>page.images.map(image=>image.id)):[]});
+      return parseCenterEdition(output,{...edition,signature});
     }
     // Preserve the original model output before any image/provider operation.
     const draft=parseCenterResult(output),binding={signature,sectionId:claim.sectionId,sourceHash:protocol.hash(source||null),writingSkillSnapshotHash:writingSkills.snapshotHash,...(verifiedSourceSnapshotHash?{verifiedSourceSnapshotHash,verifiedSourceSelectionHash,verifiedSourceBindingHash}:{})};
