@@ -170,3 +170,32 @@ test('--resume writes the locale again instead of failing on a retained output',
     assert.equal(await readFile(join(directory,'en.agent-output.rejected-'+tagOf(raw)+'.txt'),'utf8'),raw,label);
   }
 });
+
+// After every other fix, the wave still skipped articles whose picture the host refused: the import failed after the
+// session, and each resume imported the same stored result again. The worker now hands the producer a picture check
+// over the import's own host, and an import that a picture's host refuses for good sets the result aside.
+test('a stored result whose picture its host refuses is set aside at the import, and resume writes the locale again',async t=>{
+  const {home,client,packets,directory}=await worker(t),events=[],raw='{"version":2,"kind":"article"}';let produced=0,finding=null;
+  const fetchPicture=async url=>{if(url.endsWith('/blocked.png'))throw Object.assign(Error('图片服务响应 403'),{status:403});throw Error('unexpected fetch '+url);};
+  const producer=async({locale,directory,pictures})=>{
+    finding??=await pictures.check({blocks:[{id:'chart',type:'image',state:'ready',text:'https://example.org/blocked.png'}]});
+    if(++produced>1)return {title:'Example',bodyMarkdown:'Public body written again.',summary:'Summary'};
+    await writeFile(join(directory,locale+'.agent-output.txt'),raw);
+    return {title:'Example',bodyMarkdown:'Public body.\n\n![A chart](https://example.org/blocked.png)',summary:'Summary'};
+  };
+  const options={client,home,producer,fetchPicture,agentId:'cursor',workspaceIds:['metho'],sectionIds:['methods'],onEvent:event=>events.push(event)};
+  await assert.rejects(runProductionTurn(options),{message:'图片无法导入，稿件已放到一边，续写时重写本语言：图片服务响应 403：https://example.org/blocked.png'});
+  // The producer's check runs over the same host, so the writer would have been told in its session.
+  assert.match(finding[0],/（图片服务响应 403：https:\/\/example\.org\/blocked\.png）：chart$/);
+  const tag=tagOf(raw),names=await readdir(directory);
+  assert.ok(!names.includes('en.result.json')&&!names.includes('en.agent-output.txt'));
+  assert.equal(await readFile(join(directory,'en.agent-output.rejected-'+tag+'.txt'),'utf8'),raw);
+  const record=JSON.parse(await readFile(join(directory,'en.rejected-output-'+tag+'.json'),'utf8'));
+  assert.equal(record.result,'en.result.rejected-'+tag+'.json');
+  assert.match(JSON.parse(await readFile(join(directory,record.result),'utf8')).bodyMarkdown,/blocked\.png/);
+  assert.deepEqual(events.filter(event=>event.type==='output_rejected').map(event=>[event.outputSha256,event.issues]),
+    [[protocol.hash(raw),['图片无法导入：图片服务响应 403：https://example.org/blocked.png']]]);
+  const result=await runProductionTurn({...options,resume:true});
+  assert.equal(result.state,'accepted');assert.equal(produced,2);
+  assert.equal(packets.length,1);assert.equal(packets[0].editions[0].bodyMarkdown,'Public body written again.');
+});

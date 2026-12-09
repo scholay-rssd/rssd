@@ -72,7 +72,7 @@ export function refusedToolPrompt(tools){
 // The writer reads the web but cannot download or register files, and its fetch tool returns no pixels. Told only
 // that pictures must be "已经导入并与本篇绑定" with "真实文件、可解码内容" (rssd-writing-base), writers, Grok
 // Build among them, conclude they cannot add one and leave it out or draw a code block instead.
-export const CENTER_IMAGE_IMPORT_INSTRUCTIONS='正文图片由设备导入。image.text 填图片文件本身的公开直接地址（PNG、JPEG、WebP；SVG 和 GIF 由设备转成 PNG），不填图片所在网页的地址；本单已登记的 /api/rssd/v1/media/<id>/raw 照常使用。交稿后设备下载每张图、核对文件并登记到本篇；写作规则里的“已经导入并与本篇绑定”“真实文件、可解码内容”由这一步完成，你不需要自己下载、导入或登记，也不需要看到像素。alt 和图题依据图片所在页面的图说、文件名和上下文写，不描写没有依据的画面细节。代码块、表格和文字示意不是图片，栏目要求的图片张数只数 image 块。图注按交付检查逐字核对，链接之后不加句号或其他文字。图注的来源链接指向图片所在的网页（出处页），不填 image.text 里的图片文件地址：设备导入时会把这个地址换成本站媒体地址，交付检查会拒绝。';
+export const CENTER_IMAGE_IMPORT_INSTRUCTIONS='正文图片由设备导入。image.text 填图片文件本身的公开直接地址（PNG、JPEG、WebP；SVG 和 GIF 由设备转成 PNG），不填图片所在网页的地址；本单已登记的 /api/rssd/v1/media/<id>/raw 照常使用。交稿时设备下载每张图、核对文件并登记到本篇，下载不了的图会退回给你换一张：不少公司官网和新闻站拒绝程序下载图片，优先用维基共享资源、开放获取论文、Openverse 等允许直接下载的图片文件；写作规则里的“已经导入并与本篇绑定”“真实文件、可解码内容”由这一步完成，你不需要自己下载、导入或登记，也不需要看到像素。alt 和图题依据图片所在页面的图说、文件名和上下文写，不描写没有依据的画面细节。代码块、表格和文字示意不是图片，栏目要求的图片张数只数 image 块。图注按交付检查逐字核对，链接之后不加句号或其他文字。图注的来源链接指向图片所在的网页（出处页），不填 image.text 里的图片文件地址：设备导入时会把这个地址换成本站媒体地址，交付检查会拒绝。';
 // The base skill frozen before catalog 2026-12-08.1 gives only the Chinese caption form ("图：…。作者，[来源](链接)"),
 // and English editions followed it. The device checks captions in the edition's language, so an English edition is
 // told the English form up front instead of in a repair turn.
@@ -275,7 +275,7 @@ export function centerWritingPrompt({claim,locale,source,writingPolicy,writingSk
   outputForRecordKind(imagePlan?CENTER_IMAGE_PLAN_OUTPUT:writingSkills.defaults?.baseline.delivery?.format==='notebook-v2-flat'?NOTEBOOK_V2_FLAT_OUTPUT:CENTER_NOTEBOOK_OUTPUT,centerRecordContext({claim,source,writingSkills}).recordKind,{workspaceId:claim.workspaceId}),
  ].join('\n\n');
 }
-export async function produceCenterEdition({claim,locale,workId,source,directory,home,agentId,origin,expectedModel,signal,onEvent=()=>{},voice,writingSkillScope,imagePlanRequired=false,verifiedSourcePrompt,verifiedSourceSnapshotHash,verifiedSourceSelectionHash,verifiedSourceBindingHash,imageTranslationInstructions,verifiedBibliographyInstructions,handshakeOnly=false,writingPolicy={version:ARTICLE_WRITING_POLICY,instructions:ARTICLE_WRITING_INSTRUCTIONS}},{registry=new AgentRegistry(),timeoutMs=30*60000,pilotEnvironment=pilotCodexEnvironment,skillSnapshot=centerSkillSnapshot,imageStage}={}){
+export async function produceCenterEdition({claim,locale,workId,source,directory,home,agentId,origin,pictures=null,expectedModel,signal,onEvent=()=>{},voice,writingSkillScope,imagePlanRequired=false,verifiedSourcePrompt,verifiedSourceSnapshotHash,verifiedSourceSelectionHash,verifiedSourceBindingHash,imageTranslationInstructions,verifiedBibliographyInstructions,handshakeOnly=false,writingPolicy={version:ARTICLE_WRITING_POLICY,instructions:ARTICLE_WRITING_INSTRUCTIONS}},{registry=new AgentRegistry(),timeoutMs=30*60000,pilotEnvironment=pilotCodexEnvironment,skillSnapshot=centerSkillSnapshot,imageStage}={}){
   if(expectedModel&&(expectedModel!=='gpt-6.1-terra'||agentId!=='codex'))throw Error('自动试点需要 Codex 和 gpt-6.1-terra');
   if([verifiedSourcePrompt,verifiedSourceSnapshotHash,verifiedSourceSelectionHash,verifiedSourceBindingHash].some(x=>x!==undefined)&&(typeof verifiedSourcePrompt!=='string'||!verifiedSourcePrompt||![verifiedSourceSnapshotHash,verifiedSourceSelectionHash,verifiedSourceBindingHash].every(x=>/^[a-f0-9]{64}$/.test(x||''))))throw Error('来源快照或正文材料无效');
   const writingSkills=await skillSnapshot({claim,directory,writingPolicy,writingSkillScope,origin});
@@ -433,7 +433,13 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
     const prompt=centerWritingPrompt({claim,locale,source,writingPolicy,writingSkills,imagePlan,verifiedSourcePrompt,imageTranslationInstructions,verifiedBibliographyInstructions,persona,orderMaterials});
     await writeFile(join(directory,locale+'.prompt.txt'),prompt,{mode:0o600});
     const edition={source,locale,sectionId:claim.sectionId,topicSignature:topicSignature(claim),origin,workspaceId:claim.workspaceId,...recordContext,strictRegisteredImages:claim.kind==='translate',extraMediaIds:orderMaterials?orderMaterials.receipt.pages.flatMap(page=>page.images.map(image=>image.id)):[]};
-    const check=text=>centerOutputProblems(text,writingSkills.defaults,edition),findings=p=>[...p.issues,...p.structure];
+    // With `pictures` (the worker's), the device also fetches each public picture of the output now, the way the
+    // import will: one its host refuses for good is a finding like any other, and the import reuses the rest.
+    const check=async text=>{
+      const problems=centerOutputProblems(text,writingSkills.defaults,edition);
+      if(problems.notebook&&pictures)problems.issues.push(...await pictures.check(problems.notebook));
+      return problems;
+    },findings=p=>[...p.issues,...p.structure];
     // A writing or repair turn that ends early (TURN_END_CODES) keeps the output as it stood; the agent is told to stop.
     let cut=null;
     const answer=async text=>{
@@ -448,7 +454,7 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
     phase='complete';
     if(result.stopReason==='cancelled')throw stopped();
     // Each refused attempt is kept beside the final output as <locale>.agent-output.attempt-<n>.txt.
-    let problems=imagePlan?null:check(output),parsedOnce=Boolean(problems?.parsed);
+    let problems=imagePlan?null:await check(output),parsedOnce=Boolean(problems?.parsed);
     for(let turn=1;!cut&&problems&&findings(problems).length&&turn<=DELIVERY_REPAIR_TURNS;turn++){
       await writeFile(join(directory,locale+'.agent-output.attempt-'+turn+'.txt'),output,{mode:0o600});
       onEvent({type:'delivery_repair',locale,turn,issues:findings(problems)});
@@ -456,7 +462,7 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
       const reply=await answer(repair);
       phase='complete';
       if(reply.stopReason==='cancelled')throw stopped();
-      problems=check(output);parsedOnce||=problems.parsed;
+      problems=await check(output);parsedOnce||=problems.parsed;
     }
     if(cut){
       if(findings(problems).length)throw cut;

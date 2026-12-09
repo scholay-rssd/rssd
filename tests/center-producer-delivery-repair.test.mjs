@@ -12,6 +12,7 @@ import writingDefaults from '../contracts/writing-defaults-v1.cjs';
 import {buildWritingDefaultsCatalog,resolveWritingDefaults} from '../contracts/writing-defaults.mjs';
 import {CENTER_ENGLISH_CAPTION_INSTRUCTIONS,CENTER_IMAGE_IMPORT_INSTRUCTIONS,DELIVERY_REPAIR_TURNS,centerOutputProblems,centerWritingPrompt,deliveryRepairPrompt,produceCenterEdition} from '../desktop/scripts/agent/center-producer.mjs';
 import {recoverPersistedCenterEdition} from '../scripts/rssd-center-generation-evidence.mjs';
+import {checkNotebookPictures} from '../scripts/rssd-device-media.mjs';
 
 const origin='https://center.example';
 const claim={id:'demand-repair',generation:1,kind:'write',workspaceId:'xsime',sectionId:'input-skins',workerId:'device-1',title:'深色候选窗主题',payload:{brief:'',policy:{}}};
@@ -27,7 +28,8 @@ const codeBlockOnly=article([{id:'tree',type:'markdown',state:'ready',text:'```t
 const fullStop=article([picture,caption('图：深色候选窗。Someone，[skin repo](https://example.org/skin)。')]);
 
 // A writer that answers the nth prompt of its session with replies[n], and the last reply after that.
-async function job(t,replies,{locale='zh-CN'}={}){
+// With fetchBytes, the producer gets the worker's picture check (checkNotebookPictures) over that host.
+async function job(t,replies,{locale='zh-CN',fetchBytes=null}={}){
   const directory=await mkdtemp(join(tmpdir(),'rssd-delivery-repair-'));t.after(()=>rm(directory,{recursive:true,force:true}));
   const script=join(directory,'writer.cjs'),log=join(directory,'prompts.jsonl'),file=join(directory,'replies.json');
   await writeFile(file,JSON.stringify(replies));
@@ -43,7 +45,8 @@ async function job(t,replies,{locale='zh-CN'}={}){
     send({id:m.id,result:{stopReason:'end_turn'}});}
   });`);
   const events=[];
-  const run=()=>produceCenterEdition({claim,locale,workId:'work-repair',directory,home:directory,agentId:'fixture',origin,onEvent:event=>events.push(event),writingPolicy:{version:'v',instructions:'i'}},
+  const pictures=fetchBytes?{check:notebook=>checkNotebookPictures({notebook,home:directory,directory,origin,workspaceId:claim.workspaceId,fetchBytes})}:null;
+  const run=()=>produceCenterEdition({claim,locale,workId:'work-repair',directory,home:directory,agentId:'fixture',origin,pictures,onEvent:event=>events.push(event),writingPolicy:{version:'v',instructions:'i'}},
     {registry:{launch:async()=>({command:process.execPath,args:[script],env:{}})},skillSnapshot:async()=>snapshot,timeoutMs:10000});
   const prompts=async()=>(await readFile(log,'utf8')).trim().split('\n').map(line=>JSON.parse(line));
   const evidence=async()=>JSON.parse(await readFile(join(directory,locale+'.generation-evidence.json'),'utf8'));
@@ -166,4 +169,44 @@ test('--resume sets aside a signed output whose captions do not fit the edition\
   const resumed=await recoverPersistedCenterEdition({directory,locale:'en',origin,workspaceId:claim.workspaceId,sectionId:claim.sectionId,agentId:'fixture',demandId:claim.id,generation:claim.generation,workerId:claim.workerId});
   assert.equal(resumed.edition,null);
   assert.deepEqual(resumed.rejected.issues,['英文稿的图注须用英文格式（Title. Creator, [Source](出处页)，可加 Figure: 前缀），不写“图：”，不用中文标点：shot']);
+});
+
+// A host that refuses some pictures for good (403), and a PNG for the rest: the Center keeps a picture by its signature.
+const PNG=Buffer.from([137,80,78,71,13,10,26,10,1,2,3,4]);
+const refusing=(...names)=>{const calls=[];return {calls,fetchBytes:async url=>{calls.push(url);if(names.some(name=>url.endsWith('/'+name)))throw Object.assign(Error('图片服务响应 403'),{status:403});return PNG;}};};
+
+test('a picture its host refuses goes back to the writer in the same session, and the import reuses the one that downloads',async t=>{
+  const moved=article([{...picture,text:'https://example.org/skin-2.png'},caption('图：深色候选窗。Someone，[skin repo](https://example.org/skin)')]);
+  const {calls,fetchBytes}=refusing('skin.png');
+  const {directory,events,run,prompts,hasEvidence}=await job(t,[good,moved],{fetchBytes});
+  const edition=await run();
+  assert.match(edition.bodyMarkdown,/\(https:\/\/example\.org\/skin-2\.png\)/);
+  const [,repair,...rest]=await prompts();
+  assert.equal(rest.length,0);
+  // The finding names the picture and the host's answer, and the writer sees the caption it has to change with it.
+  assert.match(repair,/图片文件无法下载或导入，换一张能直接下载的图片文件，图注的来源链接改成新图的出处页（图片服务响应 403：https:\/\/example\.org\/skin\.png）：shot。现在的图注是：图：深色候选窗。Someone，\[skin repo\]\(https:\/\/example\.org\/skin\)/);
+  assert.match(repair,/text 填你实际读到的图片文件本身的公开直接地址/);
+  assert.deepEqual(events.filter(e=>e.type==='delivery_repair').map(e=>e.issues.length),[1]);
+  assert.ok(await hasEvidence());
+  // Each picture is fetched once; what the import will reuse is kept for this job.
+  assert.deepEqual(calls,['https://example.org/skin.png','https://example.org/skin-2.png']);
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(join(directory,'media-sources.json'),'utf8'))),['https://example.org/skin-2.png']);
+});
+
+test('a picture still refused after the repair turns leaves the output without evidence, so resume writes the locale again',async t=>{
+  const {fetchBytes}=refusing('skin.png');
+  const {events,run,hasEvidence}=await job(t,[good],{fetchBytes});
+  await assert.rejects(run(),{code:'writing_delivery_incomplete',message:/图片服务响应 403/});
+  assert.equal(events.filter(e=>e.type==='delivery_repair').length,DELIVERY_REPAIR_TURNS);
+  assert.equal(await hasEvidence(),false);
+});
+
+test('a picture that may pass on another try is no finding, and the import fetches it again',async t=>{
+  for(const failure of [{message:'图片服务响应 503',status:503},{message:'图片服务响应超时，请重试'}]){
+    const {directory,run,prompts,hasEvidence}=await job(t,[good],{fetchBytes:async()=>{throw Object.assign(Error(failure.message),failure);}});
+    await run();
+    assert.equal((await prompts()).length,1,failure.message);
+    assert.ok(await hasEvidence(),failure.message);
+    assert.equal((await readdir(directory)).includes('media-sources.json'),false,failure.message);
+  }
 });

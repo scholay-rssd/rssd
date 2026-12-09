@@ -5,7 +5,8 @@ import protocol from '../contracts/rssd-v1.cjs';
 import writingDefaults from '../contracts/writing-defaults-v1.cjs';
 import {withFileLock} from './editorial-lock.mjs';
 import {CenterOutbox,clearCompletedClaim,writeCenterJson} from './rssd-center-client.mjs';
-import {prepareEditionMedia,completeStoredEdition} from './rssd-device-media.mjs';
+import {checkNotebookPictures,prepareEditionMedia,completeStoredEdition} from './rssd-device-media.mjs';
+import {fetchPublicBytes} from '../desktop/scripts/agent/notebook-images.mjs';
 import {ARTICLE_WRITING_INSTRUCTIONS,ARTICLE_WRITING_POLICY} from '../contracts/article-writing-policy.mjs';
 import {platformProductionInstructions} from '../contracts/rssd-platform-content.cjs';
 import {verifyAutomatedReferences} from './rssd-reference-gate.mjs';
@@ -18,7 +19,7 @@ import {imageTranslationInstructions,orderedOriginalImages} from './rssd-image-t
 import {prepareVerifiedBibliography,applyVerifiedBibliography,verifyVerifiedBibliography,VERIFIED_BIBLIOGRAPHY_INSTRUCTIONS} from './rssd-verified-bibliography.mjs';
 import {assertBoundSourceCurrent,assertStoreOnlyReceipt,requireStoreOnlyContract,requireTranslateClaim,requireTranslatePacket,storeOnlyClaimBody} from './rssd-translate-continuation.mjs';
 import {parseCenterMediaRef} from './rssd-center-media-ref.mjs';
-import {recoverPersistedCenterEdition} from './rssd-center-generation-evidence.mjs';
+import {recoverPersistedCenterEdition,setAsideRefusedEdition} from './rssd-center-generation-evidence.mjs';
 import {siteByline,withEditionByline} from '../contracts/edition-byline.mjs';
 import {personaSnapshot,writingPersonaSnapshot} from '../contracts/persona-voice.mjs';
 import {profiles as siteProfiles} from './site-config.mjs';
@@ -80,7 +81,7 @@ function requireScopedPacket(packet,scope){
   requireScopedSkills(packet.editions[0]);
   verifyAutomatedReferences(packet.editions[0]);
 }
-export async function runProductionTurn({client,home,producer,profiles=siteProfiles,agentId,workspaceIds,sectionIds=[],demandId,resume=false,storeOnly=false,requiredModel,productionScope,writingSkillScope,sourceStage,verifyReady,signal,onEvent=()=>{},writingPolicy={version:ARTICLE_WRITING_POLICY,instructions:ARTICLE_WRITING_INSTRUCTIONS}}){
+export async function runProductionTurn({client,home,producer,fetchPicture=fetchPublicBytes,profiles=siteProfiles,agentId,workspaceIds,sectionIds=[],demandId,resume=false,storeOnly=false,requiredModel,productionScope,writingSkillScope,sourceStage,verifyReady,signal,onEvent=()=>{},writingPolicy={version:ARTICLE_WRITING_POLICY,instructions:ARTICLE_WRITING_INSTRUCTIONS}}){
   if(requiredModel&&(requiredModel!=='gpt-6.1-terra'||agentId!=='codex'||workspaceIds?.length!==1||workspaceIds[0]!=='metho'||sectionIds.length!==1||sectionIds[0]!=='methods'))throw Error('自动试点的模型或工作范围不匹配');
   if(requiredModel&&productionScope)throw Error('不能同时使用两种生产守卫');
   if(storeOnly){
@@ -357,7 +358,7 @@ export async function runProductionTurn({client,home,producer,profiles=siteProfi
             if(recovered?.edition){output=recovered.edition;if(recovered.repair)onEvent({type:'notebook_repaired',demandId:claim.id,locale,repair:recovered.repair});}
             else{
             let imageInstructions;if(scoped?.imagePlanRequired&&locale==='en'){if(!chinesePacket)throw Error('英文稿缺少原中文稿图片凭据');await attest(chinesePacket,claim);const originalReceipt=await read(join(directory,'zh-CN.image-receipt.json')),originalPlan=await read(join(directory,'zh-CN.image-plan.json'));imageInstructions=imageTranslationInstructions({edition:chinesePacket.editions[0],images:originalReceipt.images,captionVersion:originalPlan?.version});}
-            output=await producer({claim:claimForDisk(claim),locale,workId,source,directory,home,agentId,origin:client.origin,...(voice?{voice}:{}),...(scoped?{expectedModel:scoped.modelId,verifiedSourcePrompt:evidence.prompt,verifiedSourceSnapshotHash:evidence.snapshot.snapshotHash,verifiedSourceSelectionHash:evidence.selectionHash,verifiedSourceBindingHash:evidence.bindingHash}:{}),...(scoped?.imagePlanRequired&&locale==='zh-CN'?{imagePlanRequired:true}:{}),...(imageInstructions?{imageTranslationInstructions:imageInstructions}:{}),...(bibliography?{verifiedBibliographyInstructions:VERIFIED_BIBLIOGRAPHY_INSTRUCTIONS}:{}),signal,onEvent,writingPolicy:context.writingPolicy});
+            output=await producer({claim:claimForDisk(claim),locale,workId,source,directory,home,agentId,origin:client.origin,pictures:{check:notebook=>checkNotebookPictures({notebook,home,directory,origin:client.origin,workspaceId:claim.workspaceId,signal,fetchBytes:fetchPicture})},...(voice?{voice}:{}),...(scoped?{expectedModel:scoped.modelId,verifiedSourcePrompt:evidence.prompt,verifiedSourceSnapshotHash:evidence.snapshot.snapshotHash,verifiedSourceSelectionHash:evidence.selectionHash,verifiedSourceBindingHash:evidence.bindingHash}:{}),...(scoped?.imagePlanRequired&&locale==='zh-CN'?{imagePlanRequired:true}:{}),...(imageInstructions?{imageTranslationInstructions:imageInstructions}:{}),...(bibliography?{verifiedBibliographyInstructions:VERIFIED_BIBLIOGRAPHY_INSTRUCTIONS}:{}),signal,onEvent,writingPolicy:context.writingPolicy});
             }
             if(requiredModel||scoped)requirePilotEdition(output);
             if(bibliography)output=applyVerifiedBibliography(output,bibliography,locale);
@@ -366,7 +367,16 @@ export async function runProductionTurn({client,home,producer,profiles=siteProfi
           }
           if(requiredModel||scoped)requirePilotEdition(output);
           if(scoped){const evidence=await sourceStage.restore({claim,slot:sourceSlot,directory,signal});await requireSourceProof(join(directory,locale+'.result-source-binding.json'),evidence,output);requireScopedSkills(output);verifyAutomatedReferences(output);const verifiedEdition={...output,locale};await verifyVerifiedBibliography({snapshot:evidence.snapshot,directory,edition:verifiedEdition,signal});const credits=await imageCreditContext({directory,claim,client,edition:verifiedEdition});if((await sourceStage.verifyEdition({claim,slot:sourceSlot,directory,edition:verifiedEdition,signal,...credits}))?.ok!==true)throw Error('原稿来源核验未通过');}
-          output=await prepareEditionMedia({edition:output,home,directory,client,workspaceId:claim.workspaceId,signal,source:chinesePacket?.editions[0]||source?.payload||source});
+          try{output=await prepareEditionMedia({edition:output,home,directory,client,workspaceId:claim.workspaceId,signal,fetchBytes:fetchPicture,source:chinesePacket?.editions[0]||source?.payload||source});}
+          catch(error){
+            if(!error?.refused)throw error;
+            // A picture its host refuses for good fails this import the same way on every resume. The result and the
+            // output it came from are set aside like an output resume cannot use (rssd#238), and the next resume
+            // writes the locale again, in a session that checks its pictures before it ends.
+            const rejected=await setAsideRefusedEdition({directory,locale,demandId:claim.id,generation:claim.generation,issues:['图片无法导入：'+error.message]});
+            onEvent({type:'output_rejected',demandId:claim.id,locale,generation:claim.generation,outputSha256:rejected.outputSha256||null,issues:rejected.issues});
+            throw Object.assign(Error('图片无法导入，稿件已放到一边，续写时重写本语言：'+error.message),{code:'picture_refused'});
+          }
           if(claim.payload.writingDefaults){
             const baseline=writingDefaults.snapshot(claim.payload.writingDefaults,{workspaceId:claim.workspaceId,sectionId:claim.sectionId});
             if(output.metadata?.writingDefaults?.baselineHash!==baseline.hash)throw Object.assign(Error('稿件缺少原认领的线上写作基线'),{code:'writing_defaults_conflict'});
@@ -388,7 +398,7 @@ export async function runProductionTurn({client,home,producer,profiles=siteProfi
           if(scoped){const evidence=await sourceStage.restore({claim,slot:sourceSlot,directory,signal});await requireSourceProof(join(directory,locale+'.result-source-binding.json'),evidence,await read(resultFile));await save(join(directory,locale+'.packet-source-binding.json'),sourceProof(evidence,packet));}
         }else{
           const chinese=locale==='en'?await read(join(directory,'zh-CN.packet.json')):null;
-          const completed=await completeStoredEdition({packet,home,directory,client,signal,source:chinese?.editions?.[0]||context.source?.payload||context.source});
+          const completed=await completeStoredEdition({packet,home,directory,client,signal,fetchBytes:fetchPicture,source:chinese?.editions?.[0]||context.source?.payload||context.source});
           if(protocol.hash(completed)!==protocol.hash(packet)){
             await save(packetFile,completed);
             if((await outbox.list()).some(entry=>entry.requestId===packet.requestId))await outbox.repairUnsubmitted(packet.requestId,completed);

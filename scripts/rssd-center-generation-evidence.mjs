@@ -94,15 +94,36 @@ async function frozenSnapshot({directory,demandId,generation}){
 // way every time: its bytes, and its generation evidence when it has some, are kept under new names beside a record
 // of why, and the same generation writes the locale again. Nothing is signed or edited, and no accepted edition is
 // touched. A record already on disk for the same bytes is an earlier set-aside that stopped before it moved them.
-async function setAsideOutput({directory,locale,raw,demandId,generation,issues,snapshotHash=null,evidence=false}){
+async function setAsideOutput({directory,locale,raw,demandId,generation,issues,snapshotHash=null,evidence=false,result=null}){
   const outputSha256=protocol.hash(raw),tag=outputSha256.slice(0,16);
-  const record={version:1,kind:REJECTED_OUTPUT_KIND,locale,demandId,generation,outputSha256,...(snapshotHash?{writingSkillSnapshotHash:snapshotHash}:{}),issues:issues.map(issue=>String(issue).slice(0,500)).slice(0,20),output:locale+'.agent-output.rejected-'+tag+'.txt',...(evidence?{evidence:locale+'.generation-evidence.rejected-'+tag+'.json'}:{})};
+  // A notebook repair recorded for this output (normalization.json) goes with it, or it would stand against the
+  // next output's.
+  const normalization=await readText(join(directory,locale+'.normalization.json'))!=null?locale+'.normalization.rejected-'+tag+'.json':null;
+  const record={version:1,kind:REJECTED_OUTPUT_KIND,locale,demandId,generation,outputSha256,...(snapshotHash?{writingSkillSnapshotHash:snapshotHash}:{}),issues:issues.map(issue=>String(issue).slice(0,500)).slice(0,20),output:locale+'.agent-output.rejected-'+tag+'.txt',...(evidence?{evidence:locale+'.generation-evidence.rejected-'+tag+'.json'}:{}),...(result?{result}:{}),...(normalization?{normalization}:{})};
   const recordFile=join(directory,locale+'.rejected-output-'+tag+'.json'),prior=await readJson(recordFile);
   if(prior&&(prior.kind!==REJECTED_OUTPUT_KIND||prior.outputSha256!==outputSha256||prior.locale!==locale||prior.demandId!==demandId||prior.generation!==generation))fail('已有作废记录与保留的模型输出不一致，已保留等待核对');
   if(!prior)await writeCenterJson(recordFile,record);
   if(evidence)await rename(join(directory,locale+'.generation-evidence.json'),join(directory,record.evidence));
+  if(normalization)await rename(join(directory,locale+'.normalization.json'),join(directory,normalization));
   await rename(join(directory,locale+'.agent-output.txt'),join(directory,record.output));
   return prior||record;
+}
+
+// An edition with a picture its host refuses for good (rssd-device-media.mjs) is set aside the same way. Its stored
+// result moves under the output's tag, beside the output and its evidence, so that neither the result nor a recovery
+// of the output brings the same picture back, and the next resume writes the locale again. A result whose output is
+// already set aside moves under its own tag.
+export async function setAsideRefusedEdition({directory,locale,demandId,generation,issues}){
+  const raw=await readText(join(directory,locale+'.agent-output.txt')),file=join(directory,locale+'.result.json'),result=await readText(file);
+  const tag=protocol.hash(raw??result??'').slice(0,16),moved=result!=null?locale+'.result.rejected-'+tag+'.json':null;
+  if(raw==null){
+    const record={version:1,kind:REJECTED_OUTPUT_KIND,locale,demandId,generation,issues:issues.map(issue=>String(issue).slice(0,500)).slice(0,20),...(moved?{result:moved}:{})};
+    if(moved){await writeCenterJson(join(directory,locale+'.rejected-output-'+tag+'.json'),record);await rename(file,join(directory,moved));}
+    return record;
+  }
+  if(moved)await rename(file,join(directory,moved));
+  const evidence=await readText(join(directory,locale+'.generation-evidence.json'))!=null;
+  return await setAsideOutput({directory,locale,raw,demandId,generation,issues,evidence,result:moved});
 }
 
 export async function recoverPersistedCenterEdition({directory,locale,source,origin,workspaceId,sectionId,agentId,demandId,generation,workerId,sourceHash,strictRegisteredImages=false}){
