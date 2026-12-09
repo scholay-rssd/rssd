@@ -19,6 +19,8 @@ const COPIES=[
  ['contracts/writing-column-families.json','writing-column-families.json'],
  // Center checks an external-post record with the same rules the plug-in writes it by.
  ['contracts/external-posts.mjs','external-posts.mjs'],
+ // The brand marks a post tag may carry, drawn by Center's pages from the same data as the plug-in.
+ ['contracts/post-tag-icons.mjs','post-tag-icons.mjs'],
 ];
 if(process.argv.includes('--check')){
  const recorded=JSON.parse(await readFile(new URL('protocol.source.json',target),'utf8').catch(e=>{if(e.code==='ENOENT')throw Error('center/rssd/protocol.source.json is missing; check out the center submodule first');throw e;})).files||{};
