@@ -173,6 +173,39 @@ English form up front. Center does not pass a locale yet, so what Center accepts
 has not changed, and neither check needed a new delivery version: snapshots frozen
 under version 2 keep the same Center verdicts.
 
+### Picture downloads
+
+The device imports each picture by the address the writer gives. Before a
+writing session ends, the producer has the device fetch those pictures the way
+the import does. It keeps what it fetched in the job's `media-sources.json`,
+which the import reuses, so each picture is downloaded once. A picture that is
+refused for good goes back to the writer with the other delivery findings, to be
+replaced in the same session. Refused for good means one of these:
+
+- the host answered 4xx other than 408 or 429;
+- the address is not a public picture address;
+- the host name does not exist;
+- the file is over the limit;
+- the file is not a picture that the Center keeps or the device converts.
+
+A timeout, a 5xx, 408 or 429 answer, or a dropped connection is not a finding,
+and the import tries that picture again. A result whose picture the import
+refuses is set aside with its output and generation evidence, like a kept output
+that resume cannot use, and the next `--resume` writes the locale again. Such a
+result is one kept from before this check, or one whose host has changed its
+answer since.
+
+The fetcher behaves as follows:
+
+- It asks for any file and prefers pictures (`image/*,*/*;q=0.8`). Some file
+  APIs, Zenodo's among them, answer 406 to `image/*` alone.
+- Wikimedia serves direct requests only at its
+  [standard thumbnail widths](https://www.mediawiki.org/wiki/Common_thumbnail_sizes).
+  A thumbnail address at another width is fetched at the largest standard width
+  below it.
+- A request ends after 20 seconds without data, or two minutes in all, so a
+  large picture from a slow host still arrives.
+
 A snapshot frozen under delivery version 1 keeps its earlier checks. Clients and
 the Center must run this contract before a catalog with version 2 is published:
 an older contract rejects the catalog as invalid.

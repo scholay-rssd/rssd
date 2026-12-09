@@ -44,11 +44,46 @@ export async function stageMedia({directory,origin,workspaceId,bytes,name='image
  const record={version:1,id,origin,workspaceId,name:String(name).slice(0,300),manifest,...(convertedFrom?{convertedFrom}:{})};await save(join(directory,stem+'.json'),record);
  return {...record,url:origin+'/api/rssd/v1/media/'+id+'/raw'};
 }
-// A public picture fetched and made importable. A failure names the address, so the picture can be found.
+// A public picture fetched and made importable. A failure names the address, so the picture can be found, and is
+// `refused` when trying again cannot help: the host answered 4xx other than 408 or 429, the address is no public
+// picture address, its host name does not exist, the file is over the limit, or the bytes are no picture the Center
+// keeps or this device converts. A timeout, a 5xx, 408 or 429 answer or a dropped connection is not refused.
+const FINAL_FETCH_CODES=new Set(['picture_address_invalid','picture_address_private','picture_too_large','ENOTFOUND','ERR_INVALID_URL']);
+const finalFetchFailure=error=>{const status=Number(error?.status);return status>=400&&status<500?status!==408&&status!==429:FINAL_FETCH_CODES.has(error?.code);};
+const named=(error,url,refused)=>Object.assign(Error(String(error?.message||error)+'：'+url),{status:error?.status,code:error?.code,refused});
 async function publicImage(url,fetchBytes){
- try{return await importableImage(await fetchBytes(url,{maxBytes:m.MAX_BYTES}));}
- catch(error){throw Object.assign(Error(String(error?.message||error)+'：'+url),{status:error?.status,code:error?.code});}
+ let bytes;
+ try{bytes=await fetchBytes(url,{maxBytes:m.MAX_BYTES});}catch(error){throw named(error,url,finalFetchFailure(error));}
+ try{return await importableImage(bytes);}catch(error){throw named(error,url,error?.code!=='ERR_MODULE_NOT_FOUND');}
 }
+// Before a writing session ends, the producer has the device fetch each public picture of the notebook the way
+// prepareEditionMedia will, and stage it in the job's media-sources.json, which the import then reuses instead of
+// fetching it again. A picture that is refused (above) comes back as a finding for the writer to replace in the same
+// session; one that may pass on another try does not, and the import fetches it again. Pictures already staged for
+// this job, Center media and addresses that are not http(s) are left to the import, as before.
+export async function checkNotebookPictures({notebook,home,directory,origin,workspaceId,signal,fetchBytes=fetchPublicBytes}){
+ if(process.env.RSSD_ISOLATED_ACCEPTANCE==='1')return [];
+ const mappingFile=join(directory,'media-sources.json'),mapping=await json(mappingFile)||{},findings=[];
+ for(const block of Array.isArray(notebook?.blocks)?notebook.blocks:[]){
+  if(block?.type!=='image'||typeof block.text!=='string')continue;
+  // The address the import will read from the article's Markdown, which normalizes it.
+  const src=markdownImageDetails('![]('+block.text+')')[0]?.src;
+  if(!src||!/^https?:\/\//i.test(src)||mapping[src]||parseCenterMediaRef(src,{origin})||looksLikeCenterMediaPath(src))continue;
+  signal?.throwIfAborted();
+  try{
+   const {bytes,convertedFrom}=await publicImage(src,fetchBytes);
+   mapping[src]=await stageMedia({directory:join(home,'media'),origin,workspaceId,bytes,name:block.alt||'article-image',convertedFrom});
+   await save(mappingFile,mapping);
+  }catch(error){
+   if(!error?.refused)continue;
+   findings.push('图片文件无法下载或导入，换一张能直接下载的图片文件，图注的来源链接改成新图的出处页（'+String(error.message).slice(0,300)+'）：'+block.id);
+  }
+ }
+ return findings;
+}
+// Markdown normalizes an image address (markdown-it percent-encodes it), and the article keeps it as written: both
+// forms are replaced by the Center media address, or a picture written with raw Chinese characters stays external.
+const addressForms=url=>{let raw=url;try{raw=decodeURI(url);}catch{}return raw===url?[url]:[url,raw];};
 export async function prepareEditionMedia({edition,home,directory,client,workspaceId,signal,fetchBytes=fetchPublicBytes,source}){
  const mappingFile=join(directory,'media-sources.json'),mapping=await json(mappingFile)||{};
  const media=new Map([...(source?.media||[]),...(edition.media||[])].map(item=>[item.id,{id:item.id,alt:item.alt||''}]));
@@ -72,11 +107,11 @@ export async function prepareEditionMedia({edition,home,directory,client,workspa
    if(process.env.RSSD_ISOLATED_ACCEPTANCE==='1')throw Error('Isolated acceptance refuses public image fetch');
    const {bytes,convertedFrom}=await publicImage(image.src,fetchBytes);asset=await stageMedia({directory:join(home,'media'),origin:client.origin,workspaceId,bytes,name:image.alt||'article-image',convertedFrom});mapping[image.src]=asset;await save(mappingFile,mapping);
   }
-  media.set(asset.id,{id:asset.id,alt:image.alt||''});bodyMarkdown=bodyMarkdown.replaceAll(image.src,asset.url);
+  media.set(asset.id,{id:asset.id,alt:image.alt||''});bodyMarkdown=addressForms(image.src).reduce((text,form)=>text.replaceAll(form,asset.url),bodyMarkdown);
  }
  const metadata=structuredClone(edition.metadata||{});
  if(metadata.notebook&&metadata.notebookBodyHash===p.hash(edition.bodyMarkdown)){
-  metadata.notebook.blocks=metadata.notebook.blocks.map(block=>({...block,text:Object.entries(mapping).reduce((text,[url,asset])=>text.replaceAll(url,asset.url),block.text)}));
+  metadata.notebook.blocks=metadata.notebook.blocks.map(block=>({...block,text:Object.entries(mapping).reduce((text,[url,asset])=>addressForms(url).reduce((t,form)=>t.replaceAll(form,asset.url),text),block.text)}));
   metadata.notebookBodyHash=p.hash(bodyMarkdown);
  }
  if(metadata.platformContent){
@@ -105,10 +140,10 @@ export async function prepareEditionMedia({edition,home,directory,client,workspa
 export function editionMediaComplete(edition){
  try{p.edition(edition);return true;}catch(error){if(error.code==='missing_media')return false;throw error;}
 }
-export async function completeStoredEdition({packet,home,directory,client,signal,source}){
+export async function completeStoredEdition({packet,home,directory,client,signal,source,fetchBytes}){
  const edition=packet.editions[0];
  if(editionMediaComplete(edition))return packet;
- const repaired=await prepareEditionMedia({edition,home,directory,client,workspaceId:packet.workspaceId,signal,source});
+ const repaired=await prepareEditionMedia({edition,home,directory,client,workspaceId:packet.workspaceId,signal,source,...(fetchBytes?{fetchBytes}:{})});
  return p.submission({...packet,editions:[{...repaired,locale:edition.locale,translationOf:edition.translationOf}]});
 }
 export async function uploadPacketMedia({packet,directory,client}){
