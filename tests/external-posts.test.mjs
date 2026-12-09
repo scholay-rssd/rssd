@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {EXTERNAL_POSTS_CAPABILITY,EXTERNAL_POST_LOCALES,OUTPUT_DESTINATIONS,EXTERNAL_POST_KINDS,POST_PLATFORMS,DEFAULT_POST_TAGS,
+import {BRAND_ICON_PATHS} from '../contracts/post-tag-icons.mjs';
+import {POST_TAG_ICONS,POST_TAG_COLORS,POST_TAG_STYLE_CAPABILITY,postTagStyleProblems,postTagStyle,postTagIcon,postTagColor,EXTERNAL_POSTS_CAPABILITY,EXTERNAL_POST_LOCALES,OUTPUT_DESTINATIONS,EXTERNAL_POST_KINDS,POST_PLATFORMS,DEFAULT_POST_TAGS,
  postTagProblems,postTagRequest,postTag,postTagKey,postTagGroups,externalPostProblems,externalPostRequest,externalPostRecord,currentPostTags,postTagsOf,taggedBehind} from '../contracts/external-posts.mjs';
 import * as output from '../contracts/output-package.mjs';
 
@@ -30,8 +31,8 @@ test('the pre-made tags are valid, unique within their group, and keep fixed IDs
 });
 
 test('a new tag is written freely within its limits, and spaces are folded',()=>{
- assert.deepEqual(postTagRequest({text:'  视频  待剪 ',group:' 小红书 ',platform:'xiaohongshu',requestKey:'k1'}),{text:'视频 待剪',group:'小红书',platform:'xiaohongshu',requestKey:'k1'});
- assert.deepEqual(postTagRequest({text:'第二轮推广',requestKey:'k2'}),{text:'第二轮推广',group:'',platform:'',requestKey:'k2'});
+ assert.deepEqual(postTagRequest({text:'  视频  待剪 ',group:' 小红书 ',platform:'xiaohongshu',requestKey:'k1'}),{text:'视频 待剪',group:'小红书',platform:'xiaohongshu',icon:'',color:'',requestKey:'k1'});
+ assert.deepEqual(postTagRequest({text:'第二轮推广',requestKey:'k2'}),{text:'第二轮推广',group:'',platform:'',icon:'',color:'',requestKey:'k2'});
  assert.deepEqual(tagCodes({text:'',requestKey:'k'}),['invalid_text']);
  assert.deepEqual(tagCodes({text:'长'.repeat(21),requestKey:'k'}),['invalid_text']);
  assert.deepEqual(tagCodes({text:'😀'.repeat(20),requestKey:'k'}),[],'characters, not bytes');
@@ -42,7 +43,7 @@ test('a new tag is written freely within its limits, and spaces are folded',()=>
 });
 
 test('the list reads back tags, groups them for showing, and keeps retired ones apart',()=>{
- assert.deepEqual(postTag({id:'t1',text:'a',group:'',platform:'nowhere',retiredAt:null}),{id:'t1',text:'a',group:'',platform:'',retiredAt:''});
+ assert.deepEqual(postTag({id:'t1',text:'a',group:'',platform:'nowhere',retiredAt:null}),{id:'t1',text:'a',group:'',platform:'',icon:'',color:'',retiredAt:''});
  assert.equal(postTag({id:'bad id',text:'a'}),null);assert.equal(postTag({id:'t1',text:' '}),null);
  const rows=[{id:'t1',text:'自由',group:''},{id:'t2',text:'文章已发',group:'公众号',platform:'wechat-official-account'},{id:'t3',text:'笔记已发',group:'小红书'},
   {id:'t4',text:'旧说法',group:'公众号',retiredAt:'2026-12-08T00:00:00.000Z'},{id:'t5',text:'贴图待发',group:'公众号'}];
@@ -99,4 +100,39 @@ test('records of the same moment are ordered by ID, so every reader agrees',()=>
 test('a tag is behind when the work has a newer version',()=>{
  assert.equal(taggedBehind({revision:3},4),true);assert.equal(taggedBehind({revision:4},4),false);
  assert.equal(taggedBehind(null,4),false);assert.equal(taggedBehind({revision:3},undefined),false);
+});
+
+test('a tag carries an icon and a colour from fixed lists, with the social platforms offered first',()=>{
+ assert.equal(POST_TAG_STYLE_CAPABILITY,'external-post-tag-style-v1');
+ const ids=POST_TAG_ICONS.map(icon=>icon.id);
+ assert.equal(new Set(ids).size,ids.length);
+ assert.deepEqual(ids.slice(0,3),['brand-wechat','brand-douyin','brand-xiaohongshu'],'微信、抖音、小红书 lead the list');
+ const firstSymbol=POST_TAG_ICONS.findIndex(icon=>!icon.brand);
+ assert.ok(firstSymbol>20&&POST_TAG_ICONS.slice(0,firstSymbol).every(icon=>icon.brand)&&POST_TAG_ICONS.slice(firstSymbol).every(icon=>!icon.brand),'brands first, then symbols');
+ assert.ok(POST_TAG_ICONS.length-firstSymbol>=40,'a rich set of symbols');
+ for(const icon of POST_TAG_ICONS){assert.match(icon.id,icon.brand?/^brand-[a-z][a-z0-9-]*$/:/^[a-z][a-z0-9-]*$/);assert.ok(icon.label,icon.id);}
+ assert.deepEqual(Object.keys(BRAND_ICON_PATHS).sort(),ids.filter(id=>id.startsWith('brand-')).sort(),'every brand icon has a drawing, and no drawing is unused');
+ for(const [id,path] of Object.entries(BRAND_ICON_PATHS))assert.match(path,/^[Mm][0-9a-zA-Z .,-]+$/,id);
+ for(const [id,platform] of Object.entries(POST_PLATFORMS))if(platform.brand)assert.ok(ids.includes(platform.brand),id);
+ for(const [id,color] of Object.entries(POST_TAG_COLORS)){assert.match(id,/^[a-z]+$/);assert.ok(color.label);assert.match(color.hex,/^#[0-9a-f]{6}$/);}
+ assert.ok(Object.keys(POST_TAG_COLORS).length>=8);
+});
+test('a new tag may name an icon and a colour, and a tag is drawn with its own icon before its platform\'s',()=>{
+ assert.deepEqual(postTagRequest({text:'视频待剪',icon:'scissors',color:'orange',requestKey:'k'}),{text:'视频待剪',group:'',platform:'',icon:'scissors',color:'orange',requestKey:'k'});
+ assert.deepEqual(tagCodes({text:'a',icon:'nope',color:'#ff0000',requestKey:'k'}),['invalid_icon','invalid_color']);
+ assert.deepEqual(postTag({id:'t1',text:'a',icon:'brand-douyin',color:'red'}),{id:'t1',text:'a',group:'',platform:'',icon:'brand-douyin',color:'red',retiredAt:''});
+ assert.deepEqual(postTag({id:'t1',text:'a',icon:'gone',color:'mauve'}),{id:'t1',text:'a',group:'',platform:'',icon:'',color:'',retiredAt:''},'an icon or colour this version does not know is dropped');
+ assert.equal(postTagIcon({icon:'scissors',platform:'douyin'}),'scissors');
+ assert.equal(postTagIcon({platform:'wechat-official-account'}),'brand-wechat');assert.equal(postTagIcon({platform:'other'}),'tag');assert.equal(postTagIcon(null),'tag');
+ assert.equal(postTagColor({color:'blue'}),POST_TAG_COLORS.blue.hex);assert.equal(postTagColor({}),'');
+ for(const tag of DEFAULT_POST_TAGS)assert.match(postTagIcon(tag),/^brand-/,tag.id);
+});
+test('the icon and colour of a tag can be changed or cleared; its text cannot',()=>{
+ assert.deepEqual(postTagStyle({icon:'brand-xiaohongshu'}),{icon:'brand-xiaohongshu'});
+ assert.deepEqual(postTagStyle({icon:'',color:'green'}),{icon:'',color:'green'},"'' clears");
+ assert.deepEqual(postTagStyle({color:'gray',text:'ignored'}),{color:'gray'});
+ assert.deepEqual(postTagStyleProblems({}).map(p=>p.code),['empty_style']);
+ assert.deepEqual(postTagStyleProblems({icon:'x1',color:'no'}).map(p=>p.code),['invalid_icon','invalid_color']);
+ assert.deepEqual(postTagStyleProblems(null).map(p=>p.code),['not_a_style']);
+ assert.throws(()=>postTagStyle({icon:7}),{code:'invalid_icon'});
 });

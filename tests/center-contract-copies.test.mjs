@@ -34,3 +34,11 @@ test('a copy the manifest does not record fails even when it equals the source',
 test('a missing copy says to check out the submodule',async t=>{
  await assert.rejects(fixture(t,{source:'one',recorded:'one'}),/check out the center submodule/);
 });
+test('a file new to the list that Center has never had only warns, until Center syncs it',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'rssd-copies-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ await mkdir(join(dir,'contracts'));await mkdir(join(dir,'center'));await writeFile(join(dir,'contracts/new.mjs'),'new');
+ const where={source:pathToFileURL(dir+'/'),target:pathToFileURL(join(dir,'center')+'/')};
+ const result=await compareCopies([['contracts/new.mjs','new.mjs']],{},where);
+ assert.deepEqual(result,{edited:[],stale:[],pending:['new.mjs']});assert.equal(reportCopies(result,'sync',quiet),true);
+ await assert.rejects(compareCopies([['contracts/new.mjs','new.mjs']],{'contracts/new.mjs':sha256(Buffer.from('new'))},where),/missing/,'a recorded copy that is gone still fails');
+});
