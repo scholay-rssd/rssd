@@ -49,7 +49,7 @@
 | 有源，首页由引擎生成（journal-v1 渲染器） | 犀术智法、研究方法、学术之门、犀术国学、智能学堂（journal 主题）；犀术 IME（docs）；小猪萌宠（encyclopedia） | 首页区块和列表页，一次做好七个站都有 |
 | 有源，首页是主题自带的 | 小猪盖被（portfolio）、学术海（personal） | 列表页直接有；首页区块要在这两个主题里各接一次 |
 | 有源，老渲染器 | 学术站 Today（academic-v1） | 列表页直接有（老渲染器也调用展示模块）；首页区块在 academic 主题里做 |
-| 还没有源 | 帮助中心（docs）；期刊指南、学者商学院、性格职场、全球研究生院、学者医学（journal） | 负责人已定都补源（rssd-sites 单独的 PR）。补上以后和其他站一样 |
+| 还没有源 | 帮助中心（docs）；期刊指南、学者商学院、性格职场、全球研究生院、学者医学（journal） | 负责人已定都补源：258 条，见 scholay-rssd/rssd-sites#22。合并并上传到 Center 以后和其他站一样 |
 
 统一的做法：
 
@@ -212,7 +212,7 @@ Center 按站生成一份延伸阅读快照，规则：
 4. rssd：接收端接口、能力位和重建；`buildSiteRelease` 传入快照；`further-reading` 展示模块，
    包括列表页和 journal-v1 的首页区块；列表页排除在站点地图和 `seo-manifest.json` 之外。
 5. rssd-themes：区块和列表页样式；portfolio、personal、academic 三处首页接区块。
-6. rssd-sites：16 个站的配置都打开模块；站点种子默认打开。六个站补源是单独的 rssd-sites PR，可以先做。
+6. rssd-sites：16 个站的配置都打开模块；站点种子默认打开。六个站补源是单独的 PR（scholay-rssd/rssd-sites#22），不依赖其他步骤。
 7. 部署：先部署 Center，再部署接收端，都按 `CLAUDE.md` 协同规则第 7 条先拿锁。
    Center 不给没声明能力的接收端推，所以谁先部署都不会出错。
 
