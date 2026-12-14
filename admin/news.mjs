@@ -9,7 +9,10 @@ import {CHOSEN_WORK_TYPES,validateAdaptedFrom,validateWorkTags} from '../contrac
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const bad=message=>{throw Object.assign(new Error(message),{statusCode:400});};
 const field=(value,max)=>{if(typeof value!=='string'||value.length>max)bad('文章字段为空或超过长度限制');return value.trim();};
-export function validateNews(input,previous=null,site=SITE){
+// `publishedAssets` is for a site build: a picture already placed as a public file is listed by path only
+// ({path,fromPublished:true}) and is not an upload, so the upload limits below do not apply to it.
+const PUBLISHED_ASSET=/^\/article-media\/[a-f0-9]{64}\.(png|jpg|webp)$/;
+export function validateNews(input,previous=null,site=SITE,{publishedAssets=false}={}){
   if(!input||typeof input!=='object'||Array.isArray(input))bad('文章数据无效');
   const id=field(previous?.id||input.id,100);
   if(!/^[a-z0-9][a-z0-9-]{2,99}$/.test(id))bad('文章 ID 仅支持小写字母、数字和横线');
@@ -19,9 +22,11 @@ export function validateNews(input,previous=null,site=SITE){
   const date=field(input.date,10);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)bad('文章日期无效');
   const category=field(input.category||SITE.columns[0],80);
-  if(!Array.isArray(input.assets||[])||(input.assets||[]).length>12)bad('文章最多包含 12 张图片');
+  const published=asset=>publishedAssets&&asset?.fromPublished===true&&asset.data===undefined&&PUBLISHED_ASSET.test(asset.path||'');
+  if(!Array.isArray(input.assets||[])||(input.assets||[]).filter(asset=>!published(asset)).length>12)bad('文章最多包含 12 张图片');
   let total=0;
   const assets=(input.assets||[]).map(asset=>{
+    if(published(asset))return {path:asset.path,fromPublished:true};
     if(typeof asset.data!=='string'||asset.data.length>1400000||!/^[A-Za-z0-9+/]*={0,2}$/.test(asset.data))bad('图片数据无效');
     const bytes=Buffer.from(asset.data,'base64');total+=bytes.length;
     const ext=bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))?'png':bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'jpg':bytes.subarray(0,4).toString()==='RIFF'&&bytes.subarray(8,12).toString()==='WEBP'?'webp':null;
