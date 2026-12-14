@@ -1,0 +1,30 @@
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import {digest} from '../../admin/model.mjs';
+
+const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+export const ACCOUNT_ROUTE='/account/';
+// Where a client application (an input method, a phone application) sends its user to agree to a sign-in.
+export const ACCOUNT_AUTHORIZE_ROUTE='/account/authorize/';
+export const ACCOUNT_FILES=['account/index.html','account/authorize/index.html','account/style.css','account/app.js'];
+
+// The account pages of a site that has the account service and no application as its homepage (such an
+// application brings its own pages and owns /account). The pages are the same for every site but for its
+// name and accent, load nothing from elsewhere and carry no inline script or style, so they can be served
+// under a policy that allows only the site's own files. They talk to /api/account/*, which the site's
+// server forwards to the Center; the server must also serve the four files listed above.
+export async function attachAccount({target,site,manifest}){
+ if(!site.services?.account?.enabled||site.apps?.some(app=>app.home))return manifest;
+ const read=name=>readFile(new URL('../account/'+name,import.meta.url),'utf8');
+ const accent=/^#[0-9a-fA-F]{3,8}$/.test(site.accent||'')?site.accent:'';
+ const page=(title,route)=>template
+  .replace(/<title>[^<]*<\/title>/,()=>`<title>${esc(title+' · '+site.name)}</title><link rel="canonical" href="${esc(site.origin+route)}">`)
+  .replace('<body>',()=>`<body data-site-name="${esc(site.name)}"${accent?` data-accent="${accent}"`:''}>`);
+ const template=await read('index.html');
+ if(!template.includes('<body>')||!/<title>[^<]*<\/title>/.test(template))throw Error('Account template changed');
+ await mkdir(join(target,'account/authorize'),{recursive:true});
+ const files=[page('账号',ACCOUNT_ROUTE),page('应用登录',ACCOUNT_AUTHORIZE_ROUTE),await read('style.css'),await read('app.js')];
+ for(const [index,file] of ACCOUNT_FILES.entries()){await writeFile(join(target,file),files[index]);manifest.hashes[file]=digest(files[index]);}
+ manifest.account={version:1,static:true};return manifest;
+}
