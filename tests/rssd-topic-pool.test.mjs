@@ -97,3 +97,64 @@ test('a batch records who placed it, and sending it again from another agent is 
  assert.deepEqual(again.map(r=>r.state),['existing']);
  assert.equal('origin' in poolDemand(topic('缅因猫'),scope),false);
 });
+
+// Pictures named by a topic are checked when it is queued.
+const PNG=Buffer.from('89504e470d0a1a0a','hex');
+const checker=(answers={})=>{
+ const calls=[];
+ return {calls,
+  fetchImage:async url=>{calls.push(url);const answer=answers[url];if(answer instanceof Error)throw answer;return answer||{bytes:PNG,convertedFrom:null};},
+  measure:async()=>({mime:'image/png',width:1200,height:630})};
+};
+const picture=(n,extra={})=>({url:'https://img.example.org/'+n+'.png',page:'https://example.org/page-'+n,...extra});
+const brief='## 读者问题\n缅因猫为什么这么大。\n\n## 配图\n用品种协会页面的图。\n\n## 边界\n- 不写未核实的体重记录';
+
+test('a checked picture is written into the brief\'s 配图 section, and the same list sent again creates nothing',async()=>{
+ const {topicPictures,briefWithPictures}=await import('../scripts/rssd-topic-picture.mjs');
+ const client=center(),checkPicture=checker(),topics=[{title:'缅因猫为什么这么大',brief,picture:picture(1,{creator:'品种协会',title:'成年缅因猫'})}];
+ const first=await fillTopicPool({client,...scope,topics,checkPicture});
+ assert.deepEqual(first.map(r=>r.state),['created']);
+ assert.deepEqual(first[0].pictures,[{url:'https://img.example.org/1.png',format:'PNG',width:1200,height:630,bytes:8}]);
+ const stored=[...client.rows.values()][0].payload;
+ assert.equal(stored.picture,undefined);
+ assert.equal(stored.brief,'## 读者问题\n缅因猫为什么这么大。\n\n## 配图\n用下面这张图，入池时已验证能下载和导入。图片地址照抄，图注的来源链接指向出处页，不指向图片文件。\n- 图片文件：https://img.example.org/1.png（PNG，1200×630）\n  出处页：https://example.org/page-1\n  作者或机构：品种协会\n  图题参考：成年缅因猫\n\n补充说明：用品种协会页面的图。\n\n## 边界\n- 不写未核实的体重记录');
+ assert.deepEqual((await fillTopicPool({client,...scope,topics,checkPicture})).map(r=>r.state),['existing']);assert.equal(client.rows.size,1);
+ // A brief without the section gets one; several pictures are numbered; a converted format is named.
+ const two=briefWithPictures('## 读者问题\n问题。',[{...picture(1),format:'PNG',width:512,height:512,convertedFrom:'svg'},{...picture(2),format:'JPEG',width:800,height:600}]);
+ assert.match(two,/\n\n## 配图\n用下面这 2 张图，/);assert.match(two,/\n1\. 图片文件：https:\/\/img\.example\.org\/1\.png（PNG，512×512，原格式 SVG，设备导入时转换）\n  出处页：/);assert.match(two,/\n2\. 图片文件：/);
+ assert.deepEqual(topicPictures({}),[]);
+});
+
+test('a topic whose picture fails is not queued, and says whether to replace the picture or try again',async()=>{
+ const refused=Object.assign(Error('图片服务响应 403'),{refused:true}),dropped=Object.assign(Error('socket hang up'),{refused:false});
+ const client=center(),checkPicture=checker({'https://img.example.org/2.png':refused,'https://img.example.org/3.png':dropped});
+ const topics=[{title:'布偶猫的性格',brief,picture:[picture(1),picture(2)]},{title:'暹罗猫的叫声',brief,picture:picture(3)},{title:'英国短毛猫的体型',brief,picture:picture(4)}];
+ const results=await fillTopicPool({client,...scope,topics,checkPicture});
+ assert.deepEqual(results.map(r=>[r.state,r.reason]),[['picture_refused','图片服务响应 403：https://img.example.org/2.png'],['picture_unchecked','socket hang up：https://img.example.org/3.png'],['created',undefined]]);
+ assert.equal(client.rows.size,1);assert.deepEqual(poolSummary(results),{picture_refused:1,picture_unchecked:1,created:1});
+ // A dry run checks pictures too and shows the demand it would send.
+ const planned=await fillTopicPool({...scope,topics:[topics[2]],checkPicture,dryRun:true});
+ assert.equal(planned[0].state,'planned');assert.match(planned[0].demand.brief,/图片文件：https:\/\/img\.example\.org\/4\.png/);
+});
+
+test('picture form is checked before any download; a run may require a picture, and never writes one unchecked',async()=>{
+ const client=center(),checkPicture=checker();
+ const bad=[
+  [{url:'https://img.example.org/1.png'},/picture\.page is not an address/],
+  [{url:'https://img.example.org/1.png',page:'https://img.example.org/1.png'},/not the picture file/],
+  [{url:'ftp://img.example.org/1.png',page:'https://example.org/'},/public http\(s\) address/],
+  [{...picture(1),license:'CC BY'},/Unknown picture field: license/],
+  [{...picture(1),creator:'甲\n乙'},/picture\.creator is one line/],
+  [[picture(1),picture(1)],/listed twice/],
+  [[],/1 to 6 pictures/]];
+ for(const [value,reason] of bad){
+  const [result]=await fillTopicPool({client,...scope,topics:[{title:'缅因猫的毛',brief,picture:value}],checkPicture});
+  assert.equal(result.state,'invalid');assert.match(result.reason,reason);
+ }
+ assert.deepEqual(checkPicture.calls,[]);assert.equal(client.calls.create,0);
+ const [none]=await fillTopicPool({client,...scope,topics:[topic('缅因猫的毛')],checkPicture,requirePicture:true});
+ assert.deepEqual([none.state,none.reason],['invalid','This topic names no picture']);
+ const [unchecked]=await fillTopicPool({client,...scope,topics:[{title:'缅因猫的毛',brief,picture:picture(1)}]});
+ assert.equal(unchecked.state,'invalid');assert.match(unchecked.reason,/pictures are not checked in this run/);
+ assert.equal(client.rows.size,0);
+});

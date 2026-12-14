@@ -51,7 +51,7 @@ export async function stageMedia({directory,origin,workspaceId,bytes,name='image
 const FINAL_FETCH_CODES=new Set(['picture_address_invalid','picture_address_private','picture_too_large','ENOTFOUND','ERR_INVALID_URL']);
 const finalFetchFailure=error=>{const status=Number(error?.status);return status>=400&&status<500?status!==408&&status!==429:FINAL_FETCH_CODES.has(error?.code);};
 const named=(error,url,refused)=>Object.assign(Error(String(error?.message||error)+'：'+url),{status:error?.status,code:error?.code,refused});
-async function publicImage(url,fetchBytes){
+export async function publicImage(url,fetchBytes=fetchPublicBytes){
  let bytes;
  try{bytes=await fetchBytes(url,{maxBytes:m.MAX_BYTES});}catch(error){throw named(error,url,finalFetchFailure(error));}
  try{return await importableImage(bytes);}catch(error){throw named(error,url,error?.code!=='ERR_MODULE_NOT_FOUND');}
