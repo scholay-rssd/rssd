@@ -2,7 +2,7 @@ import recordContract from '../../../contracts/rssd-record.cjs';
 import {sectionWritingMode} from '../../../contracts/site-sections.mjs';
 import {profiles} from '../../../scripts/site-config.mjs';
 import {validate,day} from '../../../admin/model.mjs';
-import {recordHeadings} from '../../../scripts/editorial-record.mjs';
+import {recordHeadings,englishRecordHeadings} from '../../../scripts/editorial-record.mjs';
 
 // Calendar and history columns publish dated records, not ordinary articles.
 // A Center order inherits its column's record kind, so every device that
@@ -42,6 +42,22 @@ export function centerRecordInstructions(kind,{workspaceId}={}){
 export function outputForRecordKind(output,kind,context){
  if(!kind)return output;
  return output.replace('"kind":"article"','"kind":"'+kind+'"')+'\n'+centerRecordInstructions(kind,context);
+}
+
+// A translation or an update keeps the record of the edition it starts from, so its body must keep that
+// record's sections: the Center derives the public fields from them and refuses the publication otherwise.
+const quoted=labels=>labels.map(label=>'“'+label+'”').join('');
+const editionHeadings=(kind,locale)=>locale==='en'?englishRecordHeadings(kind):recordHeadings(kind);
+const sourceRecordKind=source=>{const kind=source?.payload?.metadata?.record?.kind;return recordHeadings(kind).length?kind:null;};
+export function centerRecordEditionInstructions(source,locale){
+ const kind=sourceRecordKind(source);
+ if(!kind)return '';
+ const english=locale==='en';
+ return '原稿是 kind="'+kind+'" 的结构化记录，本次交付仍是这条记录。正文 blocks 中必须且只能各有一个二级标题'+quoted(editionHeadings(kind,locale))+(english?'（对应原稿的'+quoted(recordHeadings(kind))+'，就用这两个英文名，不要换成别的译法）':'')+'，按此顺序，第一个标题之前不放正文；其他小标题用三级标题。';
+}
+export function checkRecordEdition(record,{title,bodyMarkdown,locale='zh-CN'}){
+ try{recordContract.recordFields(record,{title,bodyMarkdown,locale});}
+ catch(error){throw Error('结构化记录：正文必须且只能各有一个二级标题'+quoted(editionHeadings(record?.kind,locale))+'，按此顺序，第一个标题之前不放正文（'+error.message+'）；输出已保留');}
 }
 
 const integer=value=>typeof value==='string'&&/^\d{1,4}$/.test(value.trim())?Number(value.trim()):value;

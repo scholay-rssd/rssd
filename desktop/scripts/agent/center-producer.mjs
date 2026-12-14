@@ -16,7 +16,7 @@ import {CENTER_IMAGE_PLAN_OUTPUT,freezeImagePlan,bindImagePlan} from '../../../s
 import {writeCenterJson} from '../../../scripts/rssd-center-client.mjs';
 import defaults from '../../../contracts/writing-defaults-v1.cjs';
 import {NOTEBOOK_V2_FLAT_OUTPUT,normalizeNotebookResult} from '../../../contracts/notebook-output.mjs';
-import {centerRecordContext,outputForRecordKind} from './center-record.mjs';
+import {centerRecordContext,outputForRecordKind,centerRecordEditionInstructions} from './center-record.mjs';
 import {writingPersonaSnapshot} from '../../../contracts/persona-voice.mjs';
 import {prepareOrderMaterials} from '../../../scripts/rssd-order-materials.mjs';
 export function writerModelRequest(env=process.env){const value=String(env.RSSD_WRITER_MODEL||'').trim();if(value&&!/^[A-Za-z0-9._:\[\]-]{2,80}$/.test(value))throw Error('RSSD_WRITER_MODEL 无效');return value||null;}
@@ -268,6 +268,7 @@ export function centerWritingPrompt({claim,locale,source,writingPolicy,writingSk
   ]),
   '本次只生成 '+locale+' 一种语言的完整正文和摘要。若需求包含多种语言，程序会分别运行并提交；本次 JSON 不要附带其他语言的完整版本。来源名称、专有名词和必要术语可以保留原文。',
   source?'以下是待翻译或更新的原稿资料，保留事实、结构、来源及图片链接：\n'+JSON.stringify(source.payload):'这是原创写作任务，请核实所用来源；无法完成时说明原因，不编造。',
+  ...[centerRecordEditionInstructions(source,locale)].filter(Boolean),
   ...(imageTranslationInstructions?[imageTranslationInstructions]:[]),
   ...(verifiedBibliographyInstructions?[verifiedBibliographyInstructions]:[]),
   ...(!imagePlan&&!source?[CENTER_IMAGE_IMPORT_INSTRUCTIONS]:[]),

@@ -16,6 +16,24 @@ export const kindOfCategory=category=>Object.keys(RECORD_STRUCTURE).find(kind=>R
 export const recordHeadings=kind=>(sections[kind]||[]).map(([,label])=>label);
 /** “## 摘要”“## 正文” — the wording used wherever the contract is explained to a writer or an agent. */
 export const headingContract=kind=>recordHeadings(kind).map(label=>'“## '+label+'”').join('');
+// The English edition of a record names the same sections in English. These are the names the Center accepts
+// for each section (englishSections in contracts/rssd-record.cjs), compared without regard to case; a test
+// checks that both accept the same names.
+const ENGLISH_SECTIONS={
+  year:{summary:['Summary','Abstract'],body:['Body','Details']},
+  history:{factSummary:['Fact summary','Facts'],historicalSignificance:['Historical significance','Academic significance']},
+  openSource:{summary:['Project overview','Project summary'],value:['Research value','Practical value']}
+};
+const ENGLISH_OF={'学术意义':'Academic significance','使用价值':'Practical value'};
+/** The English name a writer is told to use for each section: the one that matches this site's Chinese name. */
+export const englishRecordHeadings=kind=>(sections[kind]||[]).map(([key,label])=>ENGLISH_OF[label]||ENGLISH_SECTIONS[kind][key][0]);
+/** Tells whether a level-2 heading names one of the record's sections in an edition of `locale`. An English
+ *  edition may use any accepted English name, or keep the Chinese one. */
+export function recordSectionMatcher(kind,locale='zh-CN'){
+  const chinese=new Set(recordHeadings(kind));
+  const english=new Set(locale==='en'?Object.values(ENGLISH_SECTIONS[kind]||{}).flat().map(name=>name.toLowerCase()):[]);
+  return text=>chinese.has(text)||english.has(String(text??'').trim().toLowerCase());
+}
 export function structureFor(category,kind=kindOfCategory(category)){
   const labels=recordHeadings(kind);
   return {kind:labels.length?kind:null,sections:labels,unnumbered:[...new Set([...labels,...UNNUMBERED_HEADINGS])]};
