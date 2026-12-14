@@ -79,7 +79,7 @@ export async function centerCommand(argv,{emit=value=>console.log(JSON.stringify
   }
   if(command==='pool-add'){
     const workspaceId=flag('--workspace'),sectionId=flag('--section'),file=flag('--file');
-    const usage='Usage: center pool-add --workspace <id> --section <id> --file <topics.json> --by person|agent [--agent id] [--agent-name name] [--model id] [--model-name name] [--run id] [--locales zh-CN,en] [--dry-run]';
+    const usage='Usage: center pool-add --workspace <id> --section <id> --file <topics.json> --by person|agent [--agent id] [--agent-name name] [--model id] [--model-name name] [--run id] [--locales zh-CN,en] [--require-picture] [--dry-run]';
     if(!workspaceId||!sectionId||!file)throw Error(usage);
     // Who places the batch is recorded on every order: a person, or the agent that chose the topics and its model.
     const by=flag('--by'),dryRun=args.includes('--dry-run');
@@ -89,7 +89,11 @@ export async function centerCommand(argv,{emit=value=>console.log(JSON.stringify
     const origin=by?{by,...(by==='agent'?{agentId:flag('--agent'),agentName:flag('--agent-name')||flag('--agent'),...optional('modelId','--model'),...optional('modelName','--model-name'),...optional('runId','--run')}:{}),at:new Date().toISOString()}:undefined;
     const [{fillTopicPool,poolSectionPolicy,poolSummary},{profiles}]=await Promise.all([import('../../../../scripts/rssd-topic-pool.mjs'),import('../../../../scripts/site-config.mjs')]);
     const data=JSON.parse(await readFile(resolve(file),'utf8')),topics=Array.isArray(data)?data:data?.topics,locales=flag('--locales');
-    const results=await fillTopicPool({client,workspaceId,sectionId,topics,policy:poolSectionPolicy(profiles,workspaceId,sectionId),origin,dryRun,...(locales?{requiredLocales:locales.split(',').map(x=>x.trim()).filter(Boolean)}:{})});
+    // A topic's pictures are fetched and converted here exactly as the writing device will do it, so a picture
+    // that is refused is found when the topic is chosen, not in the writer's session.
+    const [{publicImage},{default:sharp}]=await Promise.all([import('../../../../scripts/rssd-device-media.mjs'),import('sharp')]);
+    const checkPicture={fetchImage:url=>publicImage(url),measure:async bytes=>{const meta=await sharp(bytes).metadata();return {mime:'image/'+meta.format,width:meta.width,height:meta.height};}};
+    const results=await fillTopicPool({client,workspaceId,sectionId,topics,policy:poolSectionPolicy(profiles,workspaceId,sectionId),origin,dryRun,checkPicture,requirePicture:args.includes('--require-picture'),...(locales?{requiredLocales:locales.split(',').map(x=>x.trim()).filter(Boolean)}:{})});
     const result={workspaceId,sectionId,summary:poolSummary(results),results};emit(result);return result;
   }
   if(command==='enqueue-translate'){

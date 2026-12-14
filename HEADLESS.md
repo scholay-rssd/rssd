@@ -57,17 +57,32 @@ rssd center pool-leads --platform douyin --query 猫 --limit 30
 rssd center pool-add --workspace pets --section daily-cat --file topics.json --dry-run
 rssd center pool-add --workspace pets --section daily-cat --file topics.json --by agent --agent claude --model claude-opus-5-5
 rssd center pool-add --workspace pets --section daily-cat --file topics.json --by person
+rssd center pool-add --workspace pets --section daily-cat --file topics.json --by person --require-picture
 rssd center demands --workspace pets --section daily-cat --states queued --total
 rssd center withdraw --id <queued demandId>
 ```
 
 `topics.json` is an array (or `{"topics":[…]}`) of
-`{title, brief, workType?, topicKey?, lead?, priority?, voice?, origin?}`. `pool-add` prints one
+`{title, brief, workType?, topicKey?, lead?, priority?, voice?, origin?, picture?}`. `pool-add` prints one
 result per topic: `created`, `existing` (queued before), `repeat` (the Center
 says which work or open demand it repeats), `conflict`, or `invalid` (not
 sent). Sending the same file again creates nothing new. A work type must be
 one the section takes. Write each `brief` in the order format of
 `docs/pool-orders.md`, the same format a topic note in Obsidian uses.
+
+A topic may name the pictures its article will use: `picture` is one
+`{url, page, creator?, title?}` or a list of up to six. `url` is the picture
+file and `page` the page it comes from. `pool-add` downloads and converts each
+picture the way the writing device will, in a dry run too, and writes the
+checked pictures into the brief's 配图 section. The order itself gets no new
+field. A topic whose picture fails is not sent:
+
+- `picture_refused`: the picture has to be replaced (the host answers 4xx, the
+  address is not public, the file is too large or is not a picture).
+- `picture_unchecked`: the same picture may pass on another run (a timeout, a
+  dropped connection, a 5xx answer).
+
+`--require-picture` also refuses a topic that names no picture (`invalid`).
 
 `pool-leads` lists hot-board terms the Center has collected. A lead suggests a
 topic; it is not a fact or a source. Copy a lead into a topic's `lead` field

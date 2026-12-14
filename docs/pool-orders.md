@@ -14,7 +14,7 @@
 | 入口 | 适合 | 草稿 | 能设的属性 |
 | --- | --- | --- | --- |
 | Obsidian 选题池库（rssd-obsidian 的 README，Topic pool 一节） | 一张一张地想、改 | `Topics/<站点>/<栏目>/` 下还没执行 **Save this topic to the Center** 的笔记 | `title`、`priority`、`type`、`topic-key`、`due`；正文就是简介 |
-| `rssd center pool-add`（[HEADLESS.md](../HEADLESS.md) 的 Topic pool 一节） | 一次下一批 | 下单前用 `--dry-run` 检查 | `title`、`brief`、`priority`、`workType`、`topicKey`、`requiredLocales`、`lead`、`adaptedFrom` |
+| `rssd center pool-add`（[HEADLESS.md](../HEADLESS.md) 的 Topic pool 一节） | 一次下一批 | 下单前用 `--dry-run` 检查 | `title`、`brief`、`priority`、`workType`、`topicKey`、`requiredLocales`、`lead`、`adaptedFrom`、`picture` |
 
 单子在没人认领之前都可以修改、撤回。一经认领，单子和栏目规则一起冻结。
 
@@ -31,6 +31,7 @@
 | 无 | `lead` | 选题由什么启发，例如热榜词。只是线索，不是来源 |
 | 无 | `origin`（命令行用 `--by`） | 必填。谁下的单：`--by person`，或 `--by agent --agent <编号> --model <模型>` 写明选题的智能体和模型。Center 记下下单的设备；成文后它作为一条 `topic` 签名排在写作智能体前面，写作智能体可以不止一个。Obsidian 下的单子目前还不记 |
 | 无 | `voice` | 可选。`{"persona": "<人格编号>"}` 点名这一篇由谁写，或 `"none"` 写明不用人格；不填就按栏目的声音设置。点名的人格必须在 Center 的人格库里且没有停用。由长文改写的笔记不能填，它沿用原文。见 [persona-voice.md](./persona-voice.md) |
+| 无 | `picture` | 可选，建议都填。这一篇要用的图：`{"url": 图片文件地址, "page": 出处页地址, "creator": 作者或机构, "title": 图题参考}`，后两项可省；多张图写成列表，最多 6 张。下单时命令会按写作设备的方式把图下载、转换一遍，通过的写进简介的“配图”一节，单子本身不多字段。图不通过，这张单子不入池，见第三节末尾 |
 
 ## 三、简介
 
@@ -80,6 +81,19 @@
 
 “必读材料”列出下单时已经找到的一手来源。认领的一方写作时仍须自己读原文，读不到的不能当来源用。
 篇幅在“写法”里写一个大致字数即可，交稿时不检查字数。
+
+### 配图在下单时定下来
+
+2026-12 的一波写作里，139 次失败的尝试有约 105 次出在图上：正文没有图、图下载不了、格式不收、图注不合规。
+写作的智能体只能读网页，画不了图，所以“画一张示意图”这样的要求它做不到。配图要在选题时找好：
+
+- 在选题文件里用 `picture` 字段写图片文件地址和出处页。`pool-add` 会当场下载、转换，通过后把图写进“配图”一节，
+  写作方照抄地址即可。原来写在“配图”里的话保留为补充说明。
+- 结果是 `picture_refused` 的，换一张图再下单；`picture_unchecked` 是暂时没连上，原样重发。两种情况单子都不入池。
+- 加 `--require-picture`，没带图的单子也不入池。
+- 图片地址用能直接下载的文件地址，不用网页地址。维基共享资源的缩略图会取到它提供的标准宽度。
+- 出处页是图注里“来源”链接指向的页面，不能就是图片文件本身。
+- 只有确实该由数据算出来的图（统计图、对照表）才不带 `picture`，并在“配图”里写明用哪份数据，留给能制图的环节。
 
 ## 四、按栏目增加的段落
 
