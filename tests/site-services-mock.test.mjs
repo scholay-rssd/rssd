@@ -63,3 +63,60 @@ test('limits by the minute, closed anonymous use, own keys and another origin',a
  assert.equal(allowed.status,200);assert.equal(allowed.headers.get('access-control-allow-origin'),origin);
  await failure(await fetch(cross.base+'/api/ai/chat',{method:'POST',headers:{...d.headers,origin:'http://localhost:9999'},body:'{"messages":[{"role":"user","content":"问"}]}'}),'ai_session_required');
 });
+
+test('the mock registers, signs in and out, and counts a signed-in visitor against the signed-in allowance',async t=>{
+ const {base,open}=await start(t,{daily:1,dailySignedIn:2}),b=await open();
+ const cookies=[b.cookie],headers=()=>({'content-type':'application/json',cookie:cookies.join('; '),'x-rssd-csrf':b.session.csrf});
+ const call=async(route,body)=>{
+  const response=await fetch(base+'/api/account/'+route,{method:body===undefined?'GET':'POST',headers:headers(),...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const set=response.headers.get('set-cookie');
+  if(set?.startsWith('rssd-account-mock=')){cookies.splice(1);if(!set.includes('Max-Age=0'))cookies.push(set.split(';')[0]);}
+  return response;
+ };
+ const ask=()=>fetch(base+'/api/ai/chat',{method:'POST',headers:headers(),body:JSON.stringify({messages:[{role:'user',content:'问'}]})});
+ // The account routes share the visitor cookie and its token with the AI routes.
+ assert.deepEqual(await (await call('session')).json(),{csrf:b.session.csrf,signedIn:false,account:null,registration:true});
+ assert.equal((await ask()).status,200);await failure(await ask(),'ai_daily_limit');
+ await failure(await call('register',{email:'reader',password:'long enough'}),'account_invalid_email');
+ await failure(await call('register',{email:'reader@mail.example',password:'short'}),'account_invalid_password');
+ await failure(await call('register',{email:'reader@mail.example',password:'long enough',role:'admin'}),'account_invalid_request');
+ const made=await call('register',{email:' Reader@Mail.Example ',password:'long enough'});
+ assert.equal(made.status,201);assert.deepEqual(await made.json(),{signedIn:true,account:{email:'reader@mail.example'}});
+ for(const attr of ['HttpOnly','SameSite=Lax','Path=/'])assert(made.headers.get('set-cookie').includes(attr));
+ assert.deepEqual((await (await call('session')).json()).account,{email:'reader@mail.example'});
+ const signedIn=await (await fetch(base+'/api/ai/session',{headers:headers()})).json();
+ assert.equal(signedIn.signedIn,true);assert.equal(signedIn.limit,2);assert.equal(signedIn.remaining,2);
+ assert.equal((await ask()).status,200);assert.equal((await ask()).status,200);await failure(await ask(),'ai_daily_limit');
+ await failure(await call('register',{email:'reader@mail.example',password:'long enough'}),'account_email_taken');
+ assert.deepEqual(await (await call('sign-out',{})).json(),{signedIn:false,account:null});
+ assert.equal((await (await call('session')).json()).signedIn,false);
+ await failure(await call('sign-in',{email:'reader@mail.example',password:'wrong password'}),'account_sign_in_failed');
+ await failure(await call('sign-in',{email:'nobody@mail.example',password:'long enough'}),'account_sign_in_failed');
+ assert.equal((await call('sign-in',{email:'reader@mail.example',password:'long enough'})).status,201);
+ // A request that is not from the page is refused.
+ await failure(await fetch(base+'/api/account/sign-out',{method:'POST',headers:{...headers(),'x-rssd-csrf':'0'}}),'account_session_required');
+});
+
+test('the mock changes and resets a password, ending the sessions that were open',async t=>{
+ const {base,open}=await start(t),b=await open(),other=await open();
+ const post=(who,route,body,extra='')=>fetch(base+'/api/account/'+route,{method:'POST',headers:{...who.headers,cookie:who.cookie+extra},body:JSON.stringify(body)});
+ const session=async(who,extra)=>(await (await fetch(base+'/api/account/session',{headers:{cookie:who.cookie+extra}})).json()).signedIn;
+ const kept=response=>'; '+response.headers.get('set-cookie').split(';')[0];
+ const first=kept(await post(b,'register',{email:'reader@mail.example',password:'long enough'}));
+ const second=kept(await post(other,'sign-in',{email:'reader@mail.example',password:'long enough'}));
+ await failure(await post(other,'password',{current:'long enough',password:'another one'}),'account_sign_in_required');
+ await failure(await post(b,'password',{current:'not this',password:'another one'},first),'account_wrong_password');
+ const changed=await post(b,'password',{current:'long enough',password:'another one'},first);assert.equal(changed.status,201);
+ assert.equal(await session(b,kept(changed)),true);assert.equal(await session(b,first),false);assert.equal(await session(other,second),false);
+ // The mock's own stand-in for the owner's button.
+ assert.equal((await fetch(base+'/mock/reset-code',{method:'POST',body:JSON.stringify({email:'nobody@mail.example'})})).status,404);
+ const {code}=await (await fetch(base+'/mock/reset-code',{method:'POST',body:JSON.stringify({email:'reader@mail.example'})})).json();assert.match(code,/^rssd_reset_/);
+ await failure(await post(other,'password/reset',{code:'rssd_reset_wrong',password:'a third one'}),'account_reset_code_invalid');
+ const reset=await post(other,'password/reset',{code,password:'a third one'});assert.deepEqual(await reset.json(),{signedIn:false,account:null});
+ assert.equal(await session(b,kept(changed)),false);
+ await failure(await post(other,'password/reset',{code,password:'a fourth one'}),'account_reset_code_invalid');
+ await failure(await post(other,'sign-in',{email:'reader@mail.example',password:'another one'}),'account_sign_in_failed');
+ assert.equal((await post(other,'sign-in',{email:'reader@mail.example',password:'a third one'})).status,201);
+ const closed=await start(t,{registration:false}),visitor=await closed.open();
+ await failure(await fetch(closed.base+'/api/account/register',{method:'POST',headers:visitor.headers,body:JSON.stringify({email:'reader@mail.example',password:'long enough'})}),'account_registration_closed');
+});
