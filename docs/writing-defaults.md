@@ -240,6 +240,20 @@ whole answer has arrived: at the time limit, when the writer exits, or when it
 answers with an error. The producer then uses the output if it passes every
 check, and the evidence names how the turn ended (`turnEnd`).
 
+A calendar or history record keeps its record when it is translated or updated,
+so the new edition must keep the record's two sections as its only level-2
+headings. The Center derives the public fields from them and refuses a
+publication without them. The producer tells the writer the names to use and
+checks them with the rest of the format:
+
+| Record | Chinese edition | English edition |
+| --- | --- | --- |
+| Calendar (`year`) | `摘要`, `正文` | `Summary`, `Body` |
+| History (`history`) | `事实摘要`, `学术意义` or `历史意义` | `Fact summary`, `Academic significance` or `Historical significance` |
+
+The Center also accepts `Abstract`, `Details` and `Facts` in an English edition,
+in any letter case. Any other level-2 heading of a record is written as level 3.
+
 An output parses when it ends with one complete article object. Before the
 object there may be a short plain preface, or earlier copies of the same answer:
 Grok Build retries a model call whose stream stalls, the model writes its answer

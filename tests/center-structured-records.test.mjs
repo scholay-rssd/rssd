@@ -4,8 +4,9 @@ import {buildWritingDefaultsCatalog,resolveWritingDefaults} from '../contracts/w
 import {normalizeNotebookResult} from '../contracts/notebook-output.mjs';
 import publication from '../contracts/rssd-publication.cjs';
 import recordContract from '../contracts/rssd-record.cjs';
-import {centerWritingPrompt,parseCenterEdition} from '../desktop/scripts/agent/center-producer.mjs';
+import {centerWritingPrompt,parseCenterEdition,centerOutputProblems} from '../desktop/scripts/agent/center-producer.mjs';
 import {centerRecordContext,recordKindForMode} from '../desktop/scripts/agent/center-record.mjs';
+import {englishRecordHeadings,recordSectionMatcher} from '../scripts/editorial-record.mjs';
 
 const source={repository:'scholay-rssd/rssd',commit:'a'.repeat(40),files:[{path:'contracts/fixture.mjs',sha256:'b'.repeat(64)}]};
 const catalog=buildWritingDefaultsCatalog({source});
@@ -92,4 +93,78 @@ test('ordinary columns keep articles, and a model cannot attach or forge a recor
  assert.equal(edition.metadata.record,undefined);
  const calendar=parseCenterEdition(JSON.stringify({...yearNotebook(),metadata:{record:{kind:'year',fields:{id:'year:forged'}}}}),context('academic','calendar'));
  assert.equal(calendar.metadata.record.fields.id,'year:center:demand-fixture-1');
+});
+
+// The English edition of a record keeps the record of its Chinese source. In the December 2026 writing wave all
+// six such editions were refused at publication: the device demoted "Summary" and "Body" to level 3, and one
+// writer named the sections "Factual summary" and "Scholarly significance".
+const chineseSource=(notebook,section)=>({payload:{...parseCenterEdition(JSON.stringify(notebook),context('academic',section)),locale:'zh-CN'}});
+const englishContext=(section,source,extra={})=>({locale:'en',sectionId:section,workspaceId:'academic',source,...centerRecordContext({claim:claim('academic',section,{kind:'translate'}),source,writingSkills:skillsFor('academic',section).writingSkills}),...extra});
+const englishYear=(headings=['Summary','Body'],extra=[])=>yearNotebook({title:'The synthetic fund closes on 20 March 2027',summary:'A synthetic summary.',
+ blocks:[block('h1','heading',headings[0],{level:2}),block('p1','paragraph','The 2027 call closes on 20 March.'),block('h2','heading',headings[1],{level:2}),block('p2','paragraph','Applicants submit through the system before the deadline.'),...extra,block('h3','heading','References',{level:3}),block('p3','paragraph','Synthetic official notice.')]});
+const englishHistory=headings=>historyNotebook({title:'A synthetic scholar publishes a founding paper',summary:'A synthetic summary.',
+ blocks:[block('h1','heading',headings[0],{level:2}),block('p1','paragraph','The paper appeared on 1 January 1922.'),block('h2','heading',headings[1],{level:2}),block('p2','paragraph','It changed how statistical inference is written.')]});
+
+test('the English edition of a record keeps its sections at level 2 and passes the publication boundary',()=>{
+ const source=chineseSource(yearNotebook(),'calendar');
+ const edition=parseCenterEdition(JSON.stringify(englishYear()),englishContext('calendar',source));
+ assert.match(edition.bodyMarkdown,/^## Summary$/m);assert.match(edition.bodyMarkdown,/^## Body$/m);assert.match(edition.bodyMarkdown,/^### References$/m);
+ assert.deepEqual(edition.metadata.record,source.payload.metadata.record,'the record is the source edition\'s');
+ const fields=recordContract.recordFields(edition.metadata.record,{...edition,locale:'en'});
+ assert.match(fields.summary,/closes on 20 March/);assert.match(fields.body,/submit through the system/);
+ assert.equal(publication.publicContent({...edition,locale:'en'}).bodyMarkdown,edition.bodyMarkdown);
+ // Any name the Center accepts stays a section, whatever its case; another level-2 heading becomes a subsection.
+ const other=parseCenterEdition(JSON.stringify(englishYear(['ABSTRACT','details'],[block('hx','heading','Background',{level:2}),block('px','paragraph','More context.')])),englishContext('calendar',source));
+ assert.match(other.bodyMarkdown,/^## ABSTRACT$/m);assert.match(other.bodyMarkdown,/^## details$/m);assert.match(other.bodyMarkdown,/^### Background$/m);
+ assert.doesNotThrow(()=>publication.publicContent({...other,locale:'en'}));
+ const history=parseCenterEdition(JSON.stringify(englishHistory(englishRecordHeadings('history'))),englishContext('history',chineseSource(historyNotebook(),'history')));
+ assert.match(history.bodyMarkdown,/^## Fact summary$/m);assert.match(history.bodyMarkdown,/^## Academic significance$/m);
+ assert.doesNotThrow(()=>publication.publicContent({...history,locale:'en'}));
+});
+
+test('an edition that loses its record sections is refused at delivery, with the names to use',()=>{
+ const source=chineseSource(historyNotebook(),'history'),raw=JSON.stringify(englishHistory(['Factual summary','Scholarly significance']));
+ assert.throws(()=>parseCenterEdition(raw,englishContext('history',source)),/结构化记录：正文必须且只能各有一个二级标题“Fact summary”“Academic significance”.*retain one heading/);
+ const problems=centerOutputProblems(raw,null,englishContext('history',source));
+ assert.equal(problems.parsed,true);assert.equal(problems.structure.length,1);
+ assert.match(problems.structure[0],/^结构不符合交付格式：结构化记录：.*“Fact summary”“Academic significance”/);assert.doesNotMatch(problems.structure[0],/输出已保留/);
+ assert.deepEqual(centerOutputProblems(JSON.stringify(englishHistory(englishRecordHeadings('history'))),null,englishContext('history',source)).structure,[]);
+ // English names belong to the English edition only, as at the Center.
+ const calendar=chineseSource(yearNotebook(),'calendar');
+ assert.throws(()=>parseCenterEdition(JSON.stringify(englishYear()),{...englishContext('calendar',calendar),locale:'zh-CN'}),/“摘要”“正文”/);
+ // An update of the Chinese edition keeps the record too.
+ const update=yearNotebook({blocks:yearNotebook().blocks.slice(0,2)});
+ assert.throws(()=>parseCenterEdition(JSON.stringify(update),{...englishContext('calendar',calendar),locale:'zh-CN'}),/结构化记录：正文必须且只能各有一个二级标题“摘要”“正文”/);
+ assert.doesNotThrow(()=>parseCenterEdition(JSON.stringify(yearNotebook()),{...englishContext('calendar',calendar),locale:'zh-CN'}));
+ // An edition of an ordinary article has no record to keep.
+ const article=chineseSource(articleNotebook(),'briefings');
+ assert.equal(parseCenterEdition(JSON.stringify({...englishYear(),kind:'article',fields:{}}),englishContext('briefings',article)).metadata.record,undefined);
+});
+
+test('the writer of a record\'s English edition is told the section names; other editions are not',()=>{
+ const prompt=(section,source,locale='en')=>{const {baseline,writingSkills}=skillsFor('academic',section);return centerWritingPrompt({claim:claim('academic',section,{kind:'translate'}),locale,source,writingPolicy:baseline.writingPolicy,writingSkills});};
+ const calendar=prompt('calendar',chineseSource(yearNotebook(),'calendar'));
+ assert.match(calendar,/原稿是 kind="year" 的结构化记录，本次交付仍是这条记录。正文 blocks 中必须且只能各有一个二级标题“Summary”“Body”（对应原稿的“摘要”“正文”/);
+ assert.doesNotMatch(calendar,/本栏目交付 kind=/,'a translation does not build a new record');
+ assert.match(prompt('history',chineseSource(historyNotebook(),'history')),/二级标题“Fact summary”“Academic significance”（对应原稿的“事实摘要”“学术意义”/);
+ assert.match(prompt('calendar',chineseSource(yearNotebook(),'calendar'),'zh-CN'),/必须且只能各有一个二级标题“摘要”“正文”，按此顺序/);
+ assert.doesNotMatch(prompt('briefings',chineseSource(articleNotebook(),'briefings')),/本次交付仍是这条记录/);
+});
+
+// The device keeps its own list of the English section names (scripts/editorial-record.mjs). Both it and the
+// Center must accept each name below, in any case, and neither may accept another.
+test('the device and the Center accept the same English section names',()=>{
+ const names={year:[['Summary','Abstract'],['Body','Details']],history:[['Fact summary','Facts'],['Historical significance','Academic significance']],openSource:[['Project overview','Project summary'],['Research value','Practical value']]};
+ for(const [kind,[first,second]] of Object.entries(names)){
+  const matcher=recordSectionMatcher(kind,'en'),record={kind,fields:kind==='openSource'?{url:'https://example.org/project'}:{id:kind+':fixture'}};
+  const centerAccepts=(a,b)=>{try{recordContract.recordFields(record,{locale:'en',title:'T',bodyMarkdown:'# T\n\n## '+a+'\n\nA.\n\n## '+b+'\n\nB.'});return true;}catch{return false;}};
+  for(const a of first)for(const b of second){
+   assert(centerAccepts(a,b)&&centerAccepts(a.toUpperCase(),b.toLowerCase()),kind+': '+a+' / '+b);
+   assert(matcher(a)&&matcher(b)&&matcher(a.toUpperCase())&&matcher(' '+b.toLowerCase()+' '),kind+': '+a+' / '+b);
+  }
+  assert.equal(centerAccepts('Overview',second[0]),false);assert.equal(matcher('Overview'),false);
+  assert.equal(recordSectionMatcher(kind,'zh-CN')(first[0]),false,'English names are for the English edition');
+  const told=englishRecordHeadings(kind);
+  assert(first.includes(told[0])&&second.includes(told[1]),'a writer is told one accepted name for each section');
+ }
 });

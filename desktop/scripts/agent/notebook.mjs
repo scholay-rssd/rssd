@@ -7,7 +7,7 @@ import {GUOXUE_WRITING_SKILLS,GUOXUE_SCOPE,isGuoxueSite} from './guoxue-domain.m
 import {DEFAULT_WRITING_SKILLS} from './content-modes.mjs';
 import {headingLabels,headingFormatErrors,assertHeadingOwnership,HEADING_INSTRUCTIONS} from './notebook-headings.mjs';
 import {formatErrors,upgradeNotebook,assertAgentScope} from './notebook-model.mjs';
-import {recordHeadings} from '../../../scripts/editorial-record.mjs';
+import {recordSectionMatcher} from '../../../scripts/editorial-record.mjs';
 export {NOTEBOOK_VERSION,upgradeNotebook,stampNotebook,notebookGroups,formatErrors,notebookPromptScope} from './notebook-model.mjs';
 // Shared, serializable article board. Working notes never become indexed manuscripts implicitly.
 export let WRITING_SKILLS=isGuoxueSite(ACTIVE_SITE)?GUOXUE_WRITING_SKILLS:DEFAULT_WRITING_SKILLS;
@@ -85,8 +85,11 @@ function sourceDoi(source){
 export function notebookMarkdown(input,{site=ACTIVE_SITE,locale='zh-CN'}={}){
  const n=cleanNotebookCitations(upgradeNotebook(input)),labels=headingLabels(n.blocks),ready=n.blocks.filter(b=>b.state==='ready'),endnotes=ready.filter(b=>b.type==='annotation'&&b.role==='endnote');
  const {ordered,references}=orderReferenceSections(ready.filter(b=>!endnotes.includes(b)),labels);
+ // In a record, a level-2 heading that is not one of its sections becomes a subsection. An English edition
+ // names the sections in English, so those names stay at level 2 there.
+ const section=recordSectionMatcher(n.kind,locale);
  const blocks=ordered.map(b=>{
-  if(b.type==='heading'){const label=labels[b.id];const protocol=new Set(recordHeadings(n.kind));const extra=n.kind!=='article'&&b.level===2&&!protocol.has(b.text)&&!protocol.has(label);return '#'.repeat(extra?3:b.level)+' '+(['fixed','source'].includes(b.heading?.mode)&&!b.locked?label.replace(/[\\`*_{}\[\]<>]/g,'\\$&').replace(/\r?\n/g,' '):label);}
+  if(b.type==='heading'){const label=labels[b.id];const extra=n.kind!=='article'&&b.level===2&&!section(b.text)&&!section(label);return '#'.repeat(extra?3:b.level)+' '+(['fixed','source'].includes(b.heading?.mode)&&!b.locked?label.replace(/[\\`*_{}\[\]<>]/g,'\\$&').replace(/\r?\n/g,' '):label);}
   if(b.type==='image')return '!['+(b.alt||'').replace(/[\[\]\n]/g,'')+']('+b.text+')';
   // Captions stay beside their image. Endnotes are collected below the body.
   return b.text;
