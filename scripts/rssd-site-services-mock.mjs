@@ -4,6 +4,7 @@
 // answer instead of a model. Nothing leaves this machine and nothing is stored.
 //
 //   node scripts/rssd-site-services-mock.mjs [--port 8791] [--origin http://localhost:5173]
+//        [--client ime=xsime://sign-in]
 //        [--daily 3] [--daily-signed-in 30] [--per-minute 10] [--delay 40] [--models fast,deep] [--own-key]
 //        [--no-registration]
 //
@@ -29,14 +30,17 @@ export const ERRORS={
  account_invalid_password:[400,'密码需要 8 到 200 个字符'],account_registration_closed:[403,'本站暂未开放注册'],account_email_taken:[409,'这个邮箱已经注册，请直接登录'],
  account_sign_in_failed:[401,'邮箱或密码不正确'],account_sign_in_required:[401,'请先登录'],account_wrong_password:[403,'当前密码不正确'],
  account_reset_code_invalid:[403,'重置码无效或已过期'],account_rate_limited:[429,'操作过于频繁，请稍后再试'],
+ account_client_unknown:[400,'这个应用没有在本站登记'],account_grant_invalid:[400,'请重新登录'],account_token_invalid:[401,'登录已过期'],
 };
 class Refusal extends Error{constructor(code){super(ERRORS[code][1]);this.code=code;this.status=ERRORS[code][0];}}
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const text=content=>typeof content==='string'?content:Array.isArray(content)?content.map(part=>typeof part?.text==='string'?part.text:'').join(''):'';
 
-export function createMockServer({origin=null,daily=3,dailySignedIn=30,registration=true,perMinute=10,delay=40,models=['mock-model'],ownKey=false,maxBodyBytes=1048576,now=Date.now}={}){
+export function createMockServer({origin=null,daily=3,dailySignedIn=30,registration=true,clients=[],accessSeconds=3600,perMinute=10,delay=40,models=['mock-model'],ownKey=false,maxBodyBytes=1048576,now=Date.now}={}){
  const secret=randomBytes(32),sign=value=>createHmac('sha256',secret).update(value).digest('hex');
  const used=new Map(),recent=new Map(),accounts=new Map(),sessions=new Map(),codes=new Map(),failures=new Map();
+ // A client's sign-ins: codes waiting to be traded, and the tokens it holds.
+ const grants=new Map(),held=new Set();
  const day=()=>new Date(now()).toISOString().slice(0,10);
  const cookie=(request,name)=>(request.headers.cookie||'').split(/;\s*/).find(part=>part.startsWith(name+'='))?.slice(name.length+1)||'';
  const visitorOf=request=>{
@@ -48,16 +52,25 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
  const json=(request,response,status,body,headers={})=>{response.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...cors(request),...headers});response.end(JSON.stringify(body));};
  // Who is asking: the signed-in account, else the visitor. As in the Center, the allowance follows the account.
  const accountOf=request=>{const email=sessions.get(cookie(request,ACCOUNT_COOKIE));return email&&accounts.has(email)?email:null;};
- const caller=(request,visitor)=>{const account=accountOf(request);return account?{account,subject:'account:'+account,limit:dailySignedIn}:{account:null,subject:'visitor:'+visitor,limit:daily};};
+ // A client shows its user's access token instead of cookies. undefined: no token shown. A token that is not good is refused.
+ const bearerOf=request=>{
+  const value=request.headers.authorization;
+  if(typeof value!=='string'||!/^Bearer rssd_at_/i.test(value))return undefined;
+  const found=[...held].find(item=>equal(item.access,value.slice(7))&&item.accessExpires>now()&&accounts.has(item.email));
+  if(!found)throw new Refusal('account_token_invalid');
+  return found;
+ };
+ const caller=(request,visitor)=>{const account=bearerOf(request)?.email||accountOf(request);return account?{account,subject:'account:'+account,limit:dailySignedIn}:{account:null,subject:'visitor:'+visitor,limit:daily};};
  const session=(request,response)=>{
-  let visitor=visitorOf(request),headers={};
-  if(!visitor){visitor=randomBytes(24).toString('hex');headers['Set-Cookie']=`${COOKIE}=${visitor}.${sign('cookie:'+visitor)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`;}
+  let visitor=visitorOf(request),headers={};const client=Boolean(bearerOf(request));
+  if(!visitor&&!client){visitor=randomBytes(24).toString('hex');headers['Set-Cookie']=`${COOKIE}=${visitor}.${sign('cookie:'+visitor)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`;}
   const who=caller(request,visitor),count=used.get(day()+':'+who.subject)||0;
-  json(request,response,200,{csrf:sign('csrf:'+visitor),signedIn:Boolean(who.account),day:day(),limit:who.limit,remaining:Math.max(0,who.limit-count),models,defaultModel:models[0],ownKey},headers);
+  json(request,response,200,{csrf:visitor?sign('csrf:'+visitor):null,signedIn:Boolean(who.account),day:day(),limit:who.limit,remaining:Math.max(0,who.limit-count),models,defaultModel:models[0],ownKey},headers);
  };
  const chat=async(request,response,raw)=>{
-  const visitor=visitorOf(request);
-  if(!visitor||!equal(request.headers['x-rssd-csrf'],sign('csrf:'+visitor))||origin&&request.headers.origin&&request.headers.origin!==origin)throw new Refusal('ai_session_required');
+  // A client with a good token is not a page: no cookie, no CSRF value.
+  const client=bearerOf(request),visitor=client?'client:'+client.email:visitorOf(request);
+  if(!client&&(!visitor||!equal(request.headers['x-rssd-csrf'],sign('csrf:'+visitor))||origin&&request.headers.origin&&request.headers.origin!==origin))throw new Refusal('ai_session_required');
   if(raw.length>maxBodyBytes)throw new Refusal('ai_request_too_large');
   let body;try{body=JSON.parse(raw.toString('utf8'));}catch{throw new Refusal('ai_invalid_request');}
   if(!body||typeof body!=='object'||!Array.isArray(body.messages)||!body.messages.length||body.stream!==undefined&&typeof body.stream!=='boolean')throw new Refusal('ai_invalid_request');
@@ -103,7 +116,7 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(key=>!names.includes(key)))throw new Refusal('account_invalid_request');
   return body;
  };
- const setPassword=(email,secret)=>{const salt=randomBytes(16).toString('hex');accounts.set(email,{salt,hash:digest(salt,secret)});for(const [token,owner] of sessions)if(owner===email)sessions.delete(token);};
+ const setPassword=(email,secret)=>{const salt=randomBytes(16).toString('hex');accounts.set(email,{salt,hash:digest(salt,secret)});for(const [token,owner] of sessions)if(owner===email)sessions.delete(token);for(const item of held)if(item.email===email)held.delete(item);for(const [code,grant] of grants)if(grant.email===email)grants.delete(code);};
  const matches=(email,secret)=>{const account=accounts.get(email);return Boolean(account)&&typeof secret==='string'&&equal(account.hash,digest(account.salt,secret));};
  const signedInAs=email=>{const token='rssd_acct_'+randomBytes(32).toString('base64url');sessions.set(token,email);return {'Set-Cookie':`${ACCOUNT_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=5184000`};};
  const signedOut={'Set-Cookie':`${ACCOUNT_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`};
@@ -115,8 +128,45 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    const email=accountOf(request);
    return json(request,response,200,{csrf:sign('csrf:'+visitor),signedIn:Boolean(email),account:email?{email}:null,registration},headers);
   }
+  if(request.method==='GET'&&route==='me'){const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');return json(request,response,200,{account:{email:found.email},client:{id:found.clientId}});}
   if(request.method!=='POST')return false;
+  // The client's own calls: no cookie and no page.
+  const issue=(email,clientId)=>{
+   const item={email,clientId,access:'rssd_at_'+randomBytes(32).toString('base64url'),refresh:'rssd_rt_'+randomBytes(32).toString('base64url'),accessExpires:now()+accessSeconds*1000};
+   held.add(item);return {tokenType:'Bearer',accessToken:item.access,expiresIn:accessSeconds,refreshToken:item.refresh,account:{email}};
+  };
+  if(route==='token'){
+   let body;try{body=JSON.parse(raw.toString('utf8'));}catch{throw new Refusal('account_invalid_request');}
+   if(body?.grantType==='authorization_code'){
+    fields(raw,['grantType','code','codeVerifier','clientId','redirectUri','deviceName']);
+    const grant=grants.get(body.code);grants.delete(body.code);
+    if(!grant||grant.expires<=now()||grant.clientId!==body.clientId||grant.redirectUri!==body.redirectUri||typeof body.codeVerifier!=='string'||!/^[-._~A-Za-z0-9]{43,128}$/.test(body.codeVerifier)
+     ||createHash('sha256').update(body.codeVerifier).digest('base64url')!==grant.challenge||!accounts.has(grant.email))throw new Refusal('account_grant_invalid');
+    return json(request,response,201,issue(grant.email,grant.clientId));
+   }
+   if(body?.grantType==='refresh_token'){
+    fields(raw,['grantType','refreshToken','clientId']);
+    const item=[...held].find(found=>equal(found.refresh,body.refreshToken)&&found.clientId===body.clientId&&accounts.has(found.email));
+    // A refresh token is used once. The real service also ends the sign-in when a replaced one is shown again.
+    if(!item)throw new Refusal('account_grant_invalid');
+    held.delete(item);return json(request,response,201,issue(item.email,item.clientId));
+   }
+   throw new Refusal('account_invalid_request');
+  }
+  if(route==='token/revoke'){const body=fields(raw,['refreshToken']);for(const item of held)if(equal(item.refresh,body.refreshToken))held.delete(item);return json(request,response,201,{signedIn:false});}
   if(!visitor||!equal(request.headers['x-rssd-csrf'],sign('csrf:'+visitor))||origin&&request.headers.origin&&request.headers.origin!==origin)throw new Refusal('account_session_required');
+  if(route==='authorize/check'||route==='authorize'){
+   const body=fields(raw,['clientId','redirectUri','codeChallenge','codeChallengeMethod','state']),client=clients.find(item=>item.id===body.clientId);
+   if(!client||!client.redirectUris.includes(body.redirectUri))throw new Refusal('account_client_unknown');
+   if(body.codeChallengeMethod!=='S256'||!/^[-_A-Za-z0-9]{43}$/.test(body.codeChallenge||'')||!/^[-._~A-Za-z0-9]{8,200}$/.test(body.state||''))throw new Refusal('account_invalid_request');
+   const email=accountOf(request);
+   if(route==='authorize/check')return json(request,response,201,{client:{id:client.id,name:client.name},signedIn:Boolean(email),account:email?{email}:null});
+   if(!email)throw new Refusal('account_sign_in_required');
+   const code='rssd_code_'+randomBytes(32).toString('base64url'),callback=new URL(body.redirectUri);
+   grants.set(code,{email,clientId:client.id,redirectUri:body.redirectUri,challenge:body.codeChallenge,expires:now()+5*MINUTE});
+   callback.searchParams.set('code',code);callback.searchParams.set('state',body.state);
+   return json(request,response,201,{callback:callback.toString()});
+  }
   if(route==='register'){
    if(!registration)throw new Refusal('account_registration_closed');
    const body=fields(raw,['email','password']),email=address(body.email),secret=secretOf(body.password);
@@ -163,7 +213,7 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
  return createServer(async(request,response)=>{
   const path=new URL(request.url,'http://localhost').pathname;
   try{
-   if(request.method==='OPTIONS'&&origin){response.writeHead(204,{...cors(request),'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-RSSD-CSRF','Access-Control-Max-Age':'600'});return response.end();}
+   if(request.method==='OPTIONS'&&origin){response.writeHead(204,{...cors(request),'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-RSSD-CSRF, Authorization','Access-Control-Max-Age':'600'});return response.end();}
    if(request.method==='GET'&&path==='/api/ai/session')return session(request,response);
    if(request.method==='POST'&&path==='/api/ai/chat'){
     const chunks=[];let size=0;
@@ -193,6 +243,11 @@ function options(argv){
   else if(name==='--daily')result.daily=Number(value());
   else if(name==='--daily-signed-in')result.dailySignedIn=Number(value());
   else if(name==='--no-registration')result.registration=false;
+  else if(name==='--client'){
+   // --client id=redirect-uri[,redirect-uri]  (repeatable)
+   const [id,uris]=value().split(/=(.*)/s);if(!/^[a-z][a-z0-9-]{1,48}$/.test(id||'')||!uris)throw Error('--client needs id=redirect-uri');
+   (result.clients??=[]).push({id,name:id,redirectUris:uris.split(',').filter(Boolean)});
+  }
   else if(name==='--per-minute')result.perMinute=Number(value());
   else if(name==='--delay')result.delay=Number(value());
   else if(name==='--models')result.models=value().split(',').filter(Boolean);
