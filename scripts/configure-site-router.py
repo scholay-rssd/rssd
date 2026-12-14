@@ -9,6 +9,14 @@ host=urlparse(site['origin']).hostname
 assert re.fullmatch(r'[a-z0-9.-]+',host)
 base=f'/opt/scholay-sites/{site_id}'
 backup=pathlib.Path('/var/backups/scholay-sites',site_id,time.strftime('%Y%m%d-%H%M%S')); backup.mkdir(parents=True)
+def kept_includes(previous,site_id):
+ """This site's own snippet includes in a routes file, in order; the moved-articles ones are written afresh."""
+ mine=re.compile(r'include /etc/nginx/snippets/[a-z][a-z0-9-]*-'+re.escape(site_id)+r'\.conf;')
+ kept=[]
+ for line in previous.splitlines():
+  line=line.strip()
+  if mine.fullmatch(line) and not line.startswith('include /etc/nginx/snippets/scholay-moved-') and line not in kept: kept.append(line)
+ return ''.join(line+'\n' for line in kept)
 def write_config(path,content):
  p=pathlib.Path(path)
  if p.exists(): shutil.copy2(p,backup/p.name)
@@ -55,6 +63,10 @@ for file in ['site-theme.css','site-calendar.js','site-content.json','published-
 # Articles moved to another site keep their 301s when these routes are rewritten (configure-moved-redirects.py).
 content+=f'include /etc/nginx/snippets/scholay-moved-{site_id}*.conf;\n'
 snippet=f'/etc/nginx/snippets/scholay-site-{site_id}.conf'
+# Other tools and hand-made changes add this site's routes as includes at the end of this file:
+# community links, the Center guestbook, a site application with its AI routes and homepage.
+# Rewriting the file must not drop them.
+if pathlib.Path(snippet).exists(): content+=kept_includes(pathlib.Path(snippet).read_text(),site_id)
 if pathlib.Path(snippet).exists(): shutil.copy2(snippet,backup/pathlib.Path(snippet).name)
 pathlib.Path(snippet).write_text(content)
 include=f'    include {snippet};\n'
