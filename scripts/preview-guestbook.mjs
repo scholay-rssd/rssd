@@ -5,7 +5,7 @@ import {resolve,join} from 'node:path';
 import {spawn} from 'node:child_process';
 const root=resolve('.local/guestbook-preview'),children=[];
 await mkdir(root,{recursive:true,mode:0o700});
-for(const [i,site] of profiles.filter(s=>s.services?.guestbook.enabled).entries()){
+for(const [i,site] of profiles.filter(s=>s.services?.guestbook?.enabled).entries()){
  const dir=join(root,site.id);await mkdir(dir,{recursive:true,mode:0o700});
  const config=join(dir,'site.json');await writeFile(config,JSON.stringify(site));
  const port=4280+i,origin='http://127.0.0.1:'+port;

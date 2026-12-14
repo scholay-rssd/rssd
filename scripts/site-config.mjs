@@ -2,6 +2,7 @@ import {readFileSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {validateDisplay} from '../contracts/display-modules.mjs';
 import {validateNavigation} from '../contracts/site-navigation.mjs';
+import {validateSiteServices,validateSiteApps} from '../contracts/site-services.mjs';
 import {refreshSiteBrand} from '../contracts/site-branding.mjs';
 import {createHash} from 'node:crypto';
 import {sectionsForSite,activeSectionsForSite,validateSectionCatalog} from '../contracts/site-sections.mjs';
@@ -31,7 +32,8 @@ export function validateSite(input){
   if(input.publicColumns!==undefined&&(!Array.isArray(input.publicColumns)||!input.publicColumns.length||input.publicColumns.length>30||input.publicColumns.some(x=>typeof x!=='string'||!x.trim()||x.length>80)||new Set(input.publicColumns).size!==input.publicColumns.length))throw Error('公开栏目配置无效');
   if(input.navigation!==undefined)validateNavigation(input.navigation);
   if(input.layout!==undefined&&!['articles','showcase'].includes(input.layout))throw Error('未知内容布局');
-  if(input.services!==undefined&&(!input.services||Object.keys(input.services).some(k=>k!=='guestbook')||typeof input.services.guestbook?.enabled!=='boolean'||Object.keys(input.services.guestbook).some(k=>k!=='enabled')))throw Error('站点服务配置无效');
+  if(input.services!==undefined)validateSiteServices(input.services);
+  if(input.apps!==undefined)validateSiteApps(input.apps,{homeMode:input.homeMode,sectionIds:Array.isArray(input.sections)?input.sections.map(section=>section.id):undefined});
   if(input.articleFeatures!==undefined&&(!input.articleFeatures||Object.keys(input.articleFeatures).some(k=>k!=='inputScheme')||typeof input.articleFeatures.inputScheme!=='boolean'))throw Error('文章功能配置无效');
   if(input.aliases!==undefined&&(!Array.isArray(input.aliases)||input.aliases.some(x=>validateOrigin(x)!==x||x===input.origin)||new Set(input.aliases).size!==input.aliases.length))throw Error('旧域名配置无效');
   // Default cover for outputs of articles with no image (contracts/output-package.mjs): a path on the site.
@@ -39,7 +41,7 @@ export function validateSite(input){
   if(input.legacy&&input.id!==DEFAULT_SITE.id)throw Error('只有默认学术站能使用旧版兼容配置');
   try{new Intl.DateTimeFormat('en',{timeZone:input.timezone});}catch{throw Error('站点时区无效');}
   const keys=['version','id','spaceId','name','domain','description','author','timezone','columns','yearCategories','sourceCategories','accent','homeMode'];
-  return {...Object.fromEntries(keys.map(key=>[key,input[key]])),...Object.fromEntries(['slogan','publicColumns','navigation','layout','services','articleFeatures','aliases','languages','sectionCatalog','sections','cover'].filter(key=>input[key]!==undefined).map(key=>[key,structuredClone(input[key])])),...(input.themeId?{themeId:input.themeId}:{}),...(input.display?{display:validateDisplay(input.display)}:{}),legacy:input.legacy===true,retainLocal:input.retainLocal!==false,origin:validateOrigin(input.origin)};
+  return {...Object.fromEntries(keys.map(key=>[key,input[key]])),...Object.fromEntries(['slogan','publicColumns','navigation','layout','services','apps','articleFeatures','aliases','languages','sectionCatalog','sections','cover'].filter(key=>input[key]!==undefined).map(key=>[key,structuredClone(input[key])])),...(input.themeId?{themeId:input.themeId}:{}),...(input.display?{display:validateDisplay(input.display)}:{}),legacy:input.legacy===true,retainLocal:input.retainLocal!==false,origin:validateOrigin(input.origin)};
 }
 export function loadSite(file=process.env.SCHOLAY_SITE_CONFIG){return file?validateSite(JSON.parse(readFileSync(file,'utf8'))):DEFAULT_SITE;}
 export let SITE=loadSite();
