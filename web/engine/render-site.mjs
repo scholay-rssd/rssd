@@ -20,7 +20,7 @@ export async function buildSiteRelease({job,target,site=SITE,source,previousRoot
  const selected=themeForSite(site);
  if(!selected||!renderers[selected.renderer])throw Error('Unsupported Theme renderer');
  const assetHashes={};
- const prepared=await prepareSnapshotAssets(job.snapshot,{target,previousRoot,inline:selected.renderer==='academic-v1',byteHashes:assetHashes});
+ const prepared=await prepareSnapshotAssets(job.snapshot,{target,previousRoot,byPath:selected.renderer==='academic-v1',byteHashes:assetHashes});
  const sourceJob={...job,snapshot:originalLanguageSnapshot(prepared)};
  const base=(selected.contentAdapter==='academic-v1'?adaptAcademicSnapshot:adaptPublishedSnapshot)(sourceJob.snapshot,site);
  const organization=await loadOrganization(source,site.id);

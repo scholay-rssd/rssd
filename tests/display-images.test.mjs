@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import sharp from 'sharp';
-import {attachDisplayImages,displayName,DISPLAY_WIDTH} from '../web/engine/display-images.mjs';
+import {attachDisplayImages,displayName,DISPLAY_WIDTH,DISPLAY_MAX_HEIGHT} from '../web/engine/display-images.mjs';
 import {digest} from '../admin/model.mjs';
 import {byteHash} from '../web/engine/theme-homepage.mjs';
 import {renderArticle} from '../web/engine/article-math.mjs';
@@ -51,6 +51,40 @@ test('oversized images get a display copy; originals, links and feeds keep the o
   const encoder=()=>{throw Error('must not encode again');};
   await attachDisplayImages({target:next,manifest:{hashes:{'index.html':digest(html)},byteHashes:{}},previousRoot:target,encoder});
   assert.deepEqual(await readFile(join(next,'article-media',copy)),derived);
+});
+
+// A long screenshot once failed a whole site build: WebP cannot store more than 16383 pixels a side.
+test('a very long picture gets a display copy within the WebP height limit',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'display-images-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const target=join(root,'release');await mkdir(join(target,'article-media'),{recursive:true});
+  const long=await noisy(30,17000),name=sha(long)+'.png';
+  await writeFile(join(target,'article-media',name),long);
+  const html=`<img src="/article-media/${name}" alt="long">`;await writeFile(join(target,'index.html'),html);
+  const manifest={hashes:{'index.html':digest(html)},byteHashes:{}};
+  await attachDisplayImages({target,manifest});
+  const copy=displayName(sha(long)),meta=await sharp(await readFile(join(target,'article-media',copy))).metadata();
+  assert.equal(meta.height,DISPLAY_MAX_HEIGHT);
+  assert.equal(meta.width,Math.round(30*DISPLAY_MAX_HEIGHT/17000),'proportions are kept');
+  assert.match(await readFile(join(target,'index.html'),'utf8'),new RegExp(`src="/article-media/${copy}"`));
+  assert.deepEqual(await readFile(join(target,'article-media',name)),long,'the original is unchanged');
+});
+
+test('a picture the encoder cannot handle keeps its original and does not fail the build',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'display-images-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const target=join(root,'release');await mkdir(join(target,'article-media'),{recursive:true});
+  const refused=await noisy(1000,400),fine=await noisy(1000,401),refusedName=sha(refused)+'.png',fineName=sha(fine)+'.png';
+  await writeFile(join(target,'article-media',refusedName),refused);await writeFile(join(target,'article-media',fineName),fine);
+  const html=`<img src="/article-media/${refusedName}" alt="a"><img src="/article-media/${fineName}" alt="b">`;await writeFile(join(target,'index.html'),html);
+  const manifest={hashes:{'index.html':digest(html)},byteHashes:{}};
+  const encoder=(bytes,options)=>{if(bytes.equals(refused))throw Error('Input image exceeds pixel limit');return sharp(bytes,options);};
+  const warn=console.warn,warnings=[];console.warn=message=>warnings.push(message);t.after(()=>{console.warn=warn;});
+  await attachDisplayImages({target,manifest,encoder});
+  const page=await readFile(join(target,'index.html'),'utf8');
+  assert.match(page,new RegExp(`src="/article-media/${refusedName}"`),'the page keeps the original');
+  assert.match(page,new RegExp(`src="/article-media/${displayName(sha(fine))}"`),'other pictures still get their copies');
+  await assert.rejects(readFile(join(target,'article-media',displayName(sha(refused)))),{code:'ENOENT'});
+  assert.equal(manifest.hashes['article-media/'+displayName(sha(refused))],undefined);
+  assert.equal(warnings.length,1);assert.match(warnings[0],new RegExp(refusedName));
 });
 
 test('stated image proportions follow the real picture; the stated width is kept',async t=>{

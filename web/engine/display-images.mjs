@@ -18,6 +18,8 @@ import {readImageSize} from './image-size.mjs';
 
 export const DISPLAY_WIDTH=1600;
 export const DISPLAY_MIN_BYTES=400*1024;
+// WebP stores at most 16383 pixels a side: a very long picture is fitted within that height as well.
+export const DISPLAY_MAX_HEIGHT=16383;
 const QUALITY=82,VARIANT='w1600q82';
 const original=/^([a-f0-9]{64})\.(png|jpg|webp)$/;
 export const displayName=hash=>`${hash}.${VARIANT}.webp`;
@@ -43,7 +45,9 @@ export async function attachDisplayImages({target,manifest,previousRoot,encoder}
     let derived=await previous(previousRoot,copy);
     if(!derived){
       sharp??=await loadEncoder();if(!sharp)break;
-      derived=await sharp(bytes,{limitInputPixels:64000000}).rotate().resize({width:DISPLAY_WIDTH,withoutEnlargement:true}).webp({quality:QUALITY,effort:4}).toBuffer();
+      // A picture the encoder cannot handle keeps its original on the pages; it does not fail the site build.
+      try{derived=await sharp(bytes,{limitInputPixels:64000000}).rotate().resize({width:DISPLAY_WIDTH,height:DISPLAY_MAX_HEIGHT,fit:'inside',withoutEnlargement:true}).webp({quality:QUALITY,effort:4}).toBuffer();}
+      catch(error){console.warn('Display image skipped: '+name+' ('+String(error.message).split('\n')[0].slice(0,200)+')');continue;}
     }
     // Keep the original when the copy would not save a meaningful amount.
     if(derived.length>bytes.length*0.8)continue;
