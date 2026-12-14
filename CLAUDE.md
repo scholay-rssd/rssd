@@ -5,7 +5,7 @@
 
 ## 仓库组成
 
-rssd 是总仓库，另有五个子模块，各自是独立的公开仓库：
+rssd 是总仓库，另有六个子模块，各自是独立的公开仓库：
 
 | 路径 | 仓库 |
 | --- | --- |
@@ -14,6 +14,7 @@ rssd 是总仓库，另有五个子模块，各自是独立的公开仓库：
 | `sites` | scholay-rssd/rssd-sites |
 | `web/themes` | scholay-rssd/rssd-themes |
 | `web/demo` | scholay-rssd/rssd-examples |
+| `apps/xsiching` | scholay-rssd/rssd-app-xsiching |
 
 子模块在总仓库里只是一个指针（gitlink）。改子模块的代码，要先在对应子仓库开 PR、合并，
 总仓库再把指针移到合并后的提交。
@@ -34,6 +35,7 @@ rssd 是总仓库，另有五个子模块，各自是独立的公开仓库：
 | 站点样式 | `web/engine/`、`web/modules/`、`web/guestbook/`、`contracts/site-*.mjs`，子模块 `web/themes`、`sites`、`web/demo` | rssd-themes、rssd-sites、rssd-examples、rssd |
 | 中心收发 | 子模块 `center`；`receiver/`、`admin/`；`scripts/rssd-center-*`、`scripts/rssd-production-worker.mjs`、`scripts/rssd-multisite-*`、`scripts/publishing-*`、`scripts/publication-*`、`scripts/website-*` | rssd-center、rssd |
 | Obsidian 插件 | 子模块 `obsidian` | rssd-obsidian |
+| 站点应用 | `apps/` 下的子模块，每个应用一个仓库（现有 `apps/xsiching`，犀术国学的命理应用，AGPL-3.0）；本地假服务 `scripts/rssd-site-services-mock.mjs`。方案见 `docs/app-sites.md` | 应用自己的仓库；站点配置和假服务提到 rssd |
 | 桌面与无头 | `desktop/`（工作区模板除外）、`HEADLESS.md` | rssd |
 | 架构优化 | 不固定。产出方案文档放 `docs/`；要动代码时拆成小 PR，交给对应主题线，或在其他线空闲时做。当前待办见 `docs/architecture-backlog.md` | rssd |
 | 集成维护 | 子模块指针、`.github/workflows/`、根目录 `package.json` 的依赖；合并、部署、发版 | rssd |
@@ -44,7 +46,7 @@ rssd 是总仓库，另有五个子模块，各自是独立的公开仓库：
 2. **动手前先看有没有开着的 PR 在改同一处：**
 
    ```bash
-   for r in rssd rssd-center rssd-obsidian rssd-sites rssd-themes rssd-examples; do echo "== $r"; gh pr list --repo scholay-rssd/$r; done
+   for r in rssd rssd-center rssd-obsidian rssd-sites rssd-themes rssd-examples rssd-app-xsiching; do echo "== $r"; gh pr list --repo scholay-rssd/$r; done
    ```
 
 3. **`contracts/` 是各端共用的协议。** 改协议的 PR 只改协议和它直接需要的测试，先合并；

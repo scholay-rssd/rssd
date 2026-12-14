@@ -14,3 +14,6 @@
 [submodule "obsidian"]
 	path = obsidian
 	url = https://github.com/scholay-rssd/rssd-obsidian.git
+[submodule "apps/xsiching"]
+	path = apps/xsiching
+	url = https://github.com/scholay-rssd/rssd-app-xsiching.git
