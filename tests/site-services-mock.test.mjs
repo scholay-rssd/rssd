@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createMockServer,ERRORS} from '../scripts/rssd-site-services-mock.mjs';
+
+async function start(t,options={}){
+ const server=createMockServer({delay:0,...options});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port;
+ const open=async()=>{
+  const response=await fetch(base+'/api/ai/session'),session=await response.json(),cookie=response.headers.get('set-cookie').split(';')[0];
+  const headers={'content-type':'application/json',cookie,'x-rssd-csrf':session.csrf};
+  return {session,cookie,headers,ask:(content,extra={})=>fetch(base+'/api/ai/chat',{method:'POST',headers,body:JSON.stringify({messages:[{role:'user',content}],stream:true,...extra})})};
+ };
+ return {base,open};
+}
+const failure=async(response,code)=>{assert.equal(response.status,ERRORS[code][0],code);assert.deepEqual(await response.json(),{error:{code,message:ERRORS[code][1]}});};
+
+test('the mock opens a session and streams an OpenAI-style answer with a usage block',async t=>{
+ const {base,open}=await start(t,{models:['fast','deep']}),b=await open();
+ assert.deepEqual({...b.session,csrf:undefined,day:undefined},{csrf:undefined,day:undefined,signedIn:false,limit:3,remaining:3,models:['fast','deep'],defaultModel:'fast',ownKey:false});
+ const answer=await b.ask('今日宜忌',{model:'someone-elses'});
+ assert.equal(answer.status,200);assert.equal(answer.headers.get('content-type'),'text/event-stream');assert.equal(answer.headers.get('cache-control'),'no-store, no-transform');
+ const events=(await answer.text()).split('\n\n').filter(Boolean).map(line=>line.replace(/^data: /,''));
+ assert.equal(events.at(-1),'[DONE]');
+ const chunks=events.slice(0,-1).map(event=>JSON.parse(event)),said=chunks.map(chunk=>chunk.choices[0]?.delta?.content||'').join('');
+ assert.match(said,/今日宜忌/);assert.equal(chunks[0].model,'fast');assert(chunks.length>4);
+ assert.equal(chunks.at(-1).usage.completion_tokens,said.length);assert.equal(chunks.at(-2).choices[0].finish_reason,'stop');
+ // The same visitor keeps its cookie and sees what is left.
+ const again=await fetch(base+'/api/ai/session',{headers:{cookie:b.cookie}});assert.equal(again.headers.get('set-cookie'),null);assert.equal((await again.json()).remaining,2);
+ const whole=await (await b.ask('不要流式',{stream:false,model:'deep'})).json();
+ assert.equal(whole.model,'deep');assert.match(whole.choices[0].message.content,/不要流式/);assert.equal(whole.object,'chat.completion');
+});
+
+test('the mock refuses what the Center would refuse, with the same codes',async t=>{
+ const {base,open}=await start(t,{daily:2}),b=await open();
+ await failure(await fetch(base+'/api/ai/chat',{method:'POST',headers:{'content-type':'application/json'},body:'{"messages":[{"role":"user","content":"问"}]}'}),'ai_session_required');
+ await failure(await fetch(base+'/api/ai/chat',{method:'POST',headers:{...b.headers,'x-rssd-csrf':'0'.repeat(64)},body:'{"messages":[{"role":"user","content":"问"}]}'}),'ai_session_required');
+ for(const body of ['not json','{}','{"messages":[]}','{"messages":[{"role":"user","content":"问"}],"stream":"yes"}'])await failure(await fetch(base+'/api/ai/chat',{method:'POST',headers:b.headers,body}),'ai_invalid_request');
+ await failure(await b.ask('问',{api_key:'sk-own',base_url:'https://models.example/v1'}),'ai_own_key_disabled');
+ // None of those used up the allowance.
+ await (await b.ask('一')).text();await (await b.ask('二')).text();
+ await failure(await b.ask('三'),'ai_daily_limit');
+ // A developer can ask for any refusal by name.
+ for(const code of ['ai_site_budget','ai_busy','ai_upstream_error','ai_rate_limited'])await failure(await b.ask('/fail '+code),code);
+ await failure(await b.ask('/fail no_such_code'),'ai_invalid_request');
+ const other=await fetch(base+'/elsewhere');assert.equal(other.status,404);
+});
+
+test('limits by the minute, closed anonymous use, own keys and another origin',async t=>{
+ let now=Date.parse('2026-12-14T04:00:00Z');
+ const fast=await start(t,{perMinute:2,daily:50,now:()=>now}),b=await fast.open();
+ await (await b.ask('一')).text();await (await b.ask('二')).text();await failure(await b.ask('三'),'ai_rate_limited');
+ now+=61000;assert.equal((await b.ask('四')).status,200);
+
+ const closed=await start(t,{daily:0,ownKey:true}),c=await closed.open();
+ assert.equal(c.session.limit,0);assert.equal(c.session.ownKey,true);await failure(await c.ask('问'),'ai_sign_in_required');
+ const own=await (await c.ask('问',{api_key:'sk-own',base_url:'https://models.example/v1',model:'theirs',stream:false})).json();assert.equal(own.model,'theirs');
+
+ const origin='http://localhost:5173',cross=await start(t,{origin}),d=await cross.open();
+ const preflight=await fetch(cross.base+'/api/ai/chat',{method:'OPTIONS',headers:{origin}});
+ assert.equal(preflight.status,204);assert.equal(preflight.headers.get('access-control-allow-origin'),origin);assert.equal(preflight.headers.get('access-control-allow-credentials'),'true');assert.match(preflight.headers.get('access-control-allow-headers'),/X-RSSD-CSRF/);
+ const allowed=await fetch(cross.base+'/api/ai/chat',{method:'POST',headers:{...d.headers,origin},body:'{"messages":[{"role":"user","content":"问"}],"stream":false}'});
+ assert.equal(allowed.status,200);assert.equal(allowed.headers.get('access-control-allow-origin'),origin);
+ await failure(await fetch(cross.base+'/api/ai/chat',{method:'POST',headers:{...d.headers,origin:'http://localhost:9999'},body:'{"messages":[{"role":"user","content":"问"}]}'}),'ai_session_required');
+});

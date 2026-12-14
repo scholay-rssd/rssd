@@ -79,7 +79,7 @@ rssd 还能承载**功能站点**：站点上挂着可以用的应用，应用�
    `X-RSSD-Site-Token` 和 `X-RSSD-Client-IP`。Center 只存令牌的哈希。页面、客户端和公开文件里
    都没有 Center 的凭据，也没有模型密钥。
 3. **Center 里一个服务一个模块。** 代码放在 `center/rssd/` 下的独立文件，表名以 `rssd_` 开头，
-   写进 `schema.sql`（只增不改），并在 Prisma schema 里登记；Nest 一层只写薄控制器。
+   写进 `schema.sql`（只增不改）；Nest 一层只写薄控制器。
    这样新增服务不改 Postiz 的文件，同步上游的成本和现在一样。
 
 客户端也走第 1 条：输入法客户端访问的是 `xsime.com/api/...`，带自己的用户令牌，站点令牌仍由
@@ -190,6 +190,7 @@ Center 的 AI 模块只认一个上游：一个 OpenAI 兼容的地址。模型�
 
 - `GET session`：没有访客 cookie 时签发一个（HMAC 签名，HttpOnly、Secure、SameSite=Strict，
   名字带站点 id），返回 CSRF 值、今日剩余次数和本站可用的模型名。做法同留言板的 `session`。
+  之后的请求把 CSRF 值放在 `X-RSSD-CSRF` 请求头里。
 - `POST chat`：请求体是 OpenAI 兼容的 chat completions 格式。Center 校验后转给上游，
   把上游的 SSE 或 JSON 原样流回。访客断开时立即中止上游请求。
 
@@ -237,7 +238,8 @@ Center 的 AI 模块只认一个上游：一个 OpenAI 兼容的地址。模型�
 
 | 表 | 内容 |
 | --- | --- |
-| `rssd_site_services` | 每站每服务一行：`siteId`、`service`、`orgId`、`workspaceId`、`config`、`enabled`。站点令牌哈希和 cookie 密钥（密文）按站点存一份 |
+| `rssd_site_access` | 每站一行：站点主页、时区、站点令牌的哈希、访客 cookie 的密钥（密文）。各项服务共用 |
+| `rssd_site_services` | 每站每服务一行：`siteId`、`service`、`orgId`、`workspaceId`、`config`、`enabled` |
 | `rssd_ai_upstreams` | 每组织一行：上游地址、自带密钥的地址白名单。各站点的上游令牌（用现有的 `CredentialCipher` 加密）、允许的模型和默认模型放在该站 `ai` 服务的 `config` 里 |
 | `rssd_service_guard` | 限速和每日计数：`siteId`、键的哈希、计数、过期时间。同留言板的 guard |
 | `rssd_ai_usage` | 用量：站点、日期、调用方（哈希）、是否登录、模型、是否自带密钥、次数、输入和输出 token |
@@ -252,6 +254,21 @@ Center 的 AI 模块只认一个上游：一个 OpenAI 兼容的地址。模型�
 单次请求的最长时长、上游无数据的超时。超过并发上限时返回 503，不排队。
 上限的作用是不让 AI 流量拖垮写作流水线，不是为了高可用。
 上线前在 Center 服务器上量一次：空闲时的余量，以及并发上限取多少。这一步还没做。
+
+### 接口细节和本地假服务
+
+路由、请求头、设置项和全部错误码以 Center 仓库的 `rssd/SITE-SERVICES.md` 为准。
+
+开发应用时不需要起 Center。`scripts/rssd-site-services-mock.mjs` 在本机提供同样的
+`/api/ai/session` 和 `/api/ai/chat`：同样的 cookie、CSRF、每日次数和错误码，回答是一段固定的文字。
+
+```bash
+node scripts/rssd-site-services-mock.mjs --port 8791 --daily 3
+```
+
+让应用的开发服务器把 `/api` 代理到这个端口；或者加 `--origin http://localhost:5173`，允许另一个端口上的
+页面直接调用。问题以 `/fail <错误码>` 开头时，假服务按那个错误码拒绝，用来逐个检查界面对各种拒绝的处理。
+它和真实服务有两处不同：cookie 不带 `__Host-` 前缀和 Secure（本机是 HTTP）；没有按地址的上限和并发上限。
 
 ### 界面
 
