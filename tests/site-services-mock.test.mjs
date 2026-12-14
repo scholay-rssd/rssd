@@ -120,3 +120,46 @@ test('the mock changes and resets a password, ending the sessions that were open
  const closed=await start(t,{registration:false}),visitor=await closed.open();
  await failure(await fetch(closed.base+'/api/account/register',{method:'POST',headers:visitor.headers,body:JSON.stringify({email:'reader@mail.example',password:'long enough'})}),'account_registration_closed');
 });
+
+test('the mock signs a client in with PKCE and serves it by its token',async t=>{
+ const {createHash}=await import('node:crypto');
+ const clients=[{id:'ime',name:'输入法',redirectUris:['xsime://sign-in']}];
+ const {base,open}=await start(t,{daily:1,dailySignedIn:2,clients}),b=await open();
+ const cookies=[b.cookie],page=()=>({'content-type':'application/json',cookie:cookies.join('; '),'x-rssd-csrf':b.session.csrf});
+ const post=(route,body,headers=page())=>fetch(base+'/api/account/'+route,{method:'POST',headers,body:JSON.stringify(body)});
+ const made=await post('register',{email:'reader@mail.example',password:'long enough'});cookies.push(made.headers.get('set-cookie').split(';')[0]);
+ const verifier='v'.repeat(43),want={clientId:'ime',redirectUri:'xsime://sign-in',codeChallenge:createHash('sha256').update(verifier).digest('base64url'),codeChallengeMethod:'S256',state:'state-0123456789'};
+ assert.deepEqual(await (await post('authorize/check',want)).json(),{client:{id:'ime',name:'输入法'},signedIn:true,account:{email:'reader@mail.example'}});
+ await failure(await post('authorize',{...want,redirectUri:'xsime://elsewhere'}),'account_client_unknown');
+ await failure(await post('authorize',{...want,codeChallengeMethod:'plain'}),'account_invalid_request');
+ await failure(await post('authorize',want,{...page(),cookie:b.cookie}),'account_sign_in_required');
+ await failure(await post('authorize',want,{'content-type':'application/json'}),'account_session_required');
+ const code=async()=>{const callback=new URL((await (await post('authorize',want)).json()).callback);assert.equal(callback.searchParams.get('state'),want.state);assert.equal(callback.protocol,'xsime:');return callback.searchParams.get('code');};
+ // The client's own calls carry no cookie.
+ const plain={'content-type':'application/json'},trade=(value,extra={})=>post('token',{grantType:'authorization_code',code:value,codeVerifier:verifier,clientId:'ime',redirectUri:'xsime://sign-in',...extra},plain);
+ const spent=await code();
+ await failure(await trade(spent,{codeVerifier:'w'.repeat(43)}),'account_grant_invalid');await failure(await trade(spent),'account_grant_invalid');
+ const tokens=await (await trade(await code())).json();
+ assert.deepEqual(Object.keys(tokens).sort(),['accessToken','account','expiresIn','refreshToken','tokenType']);assert.equal(tokens.expiresIn,3600);
+ const bearer=access=>({...plain,authorization:'Bearer '+access});
+ assert.deepEqual(await (await fetch(base+'/api/account/me',{headers:bearer(tokens.accessToken)})).json(),{account:{email:'reader@mail.example'},client:{id:'ime'}});
+ // The AI routes take the token in place of the cookie and the CSRF value, against the signed-in allowance.
+ const session=await fetch(base+'/api/ai/session',{headers:bearer(tokens.accessToken)});
+ assert.equal(session.headers.get('set-cookie'),null);assert.deepEqual({...(await session.json()),day:0,models:0,defaultModel:0,ownKey:0},{csrf:null,signedIn:true,day:0,limit:2,remaining:2,models:0,defaultModel:0,ownKey:0});
+ const ask=access=>fetch(base+'/api/ai/chat',{method:'POST',headers:bearer(access),body:JSON.stringify({messages:[{role:'user',content:'问'}]})});
+ assert.equal((await ask(tokens.accessToken)).status,200);assert.equal((await ask(tokens.accessToken)).status,200);await failure(await ask(tokens.accessToken),'ai_daily_limit');
+ await failure(await ask('rssd_at_'+'x'.repeat(43)),'account_token_invalid');
+ await failure(await fetch(base+'/api/account/me',{headers:plain}),'account_token_invalid');
+ // Refreshing replaces both tokens.
+ const next=await (await post('token',{grantType:'refresh_token',refreshToken:tokens.refreshToken,clientId:'ime'},plain)).json();
+ await failure(await fetch(base+'/api/account/me',{headers:bearer(tokens.accessToken)}),'account_token_invalid');
+ await failure(await post('token',{grantType:'refresh_token',refreshToken:tokens.refreshToken,clientId:'ime'},plain),'account_grant_invalid');
+ assert.equal((await fetch(base+'/api/account/me',{headers:bearer(next.accessToken)})).status,200);
+ // Signing out, and a password change, end the client's tokens.
+ assert.deepEqual(await (await post('token/revoke',{refreshToken:next.refreshToken},plain)).json(),{signedIn:false});
+ await failure(await fetch(base+'/api/account/me',{headers:bearer(next.accessToken)}),'account_token_invalid');
+ const again=await (await trade(await code())).json();
+ assert.equal((await post('password',{current:'long enough',password:'another one'})).status,201);
+ await failure(await fetch(base+'/api/account/me',{headers:bearer(again.accessToken)}),'account_token_invalid');
+ await failure(await post('token',{grantType:'password'},plain),'account_invalid_request');
+});
