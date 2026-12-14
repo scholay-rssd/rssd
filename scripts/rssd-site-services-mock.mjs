@@ -148,8 +148,9 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   if(request.method==='GET'&&route==='me'){const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');return json(request,response,200,{account:{email:found.email},client:{id:found.clientId}});}
   if(request.method!=='POST')return false;
   // The client's own calls: no cookie and no page.
-  const issue=(email,clientId)=>{
-   const item={email,clientId,access:'rssd_at_'+randomBytes(32).toString('base64url'),refresh:'rssd_rt_'+randomBytes(32).toString('base64url'),accessExpires:now()+accessSeconds*1000};
+  // `spent` holds the refresh tokens this sign-in has used up, through every refresh.
+  const issue=(email,clientId,spent=[])=>{
+   const item={email,clientId,spent,access:'rssd_at_'+randomBytes(32).toString('base64url'),refresh:'rssd_rt_'+randomBytes(32).toString('base64url'),accessExpires:now()+accessSeconds*1000};
    held.add(item);return {tokenType:'Bearer',accessToken:item.access,expiresIn:accessSeconds,refreshToken:item.refresh,account:{email}};
   };
   if(route==='token'){
@@ -164,9 +165,13 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    if(body?.grantType==='refresh_token'){
     fields(raw,['grantType','refreshToken','clientId']);
     const item=[...held].find(found=>equal(found.refresh,body.refreshToken)&&found.clientId===body.clientId&&accounts.has(found.email));
-    // A refresh token is used once. The real service also ends the sign-in when a replaced one is shown again.
-    if(!item)throw new Refusal('account_grant_invalid');
-    held.delete(item);return json(request,response,201,issue(item.email,item.clientId));
+    // A refresh token is used once. One that was replaced and is shown again was copied or replayed,
+    // so the sign-in it belonged to ends, as at the Center.
+    if(!item){
+     for(const found of held)if(typeof body.refreshToken==='string'&&found.spent.some(old=>equal(old,body.refreshToken)))held.delete(found);
+     throw new Refusal('account_grant_invalid');
+    }
+    held.delete(item);return json(request,response,201,issue(item.email,item.clientId,[...item.spent,item.refresh]));
    }
    throw new Refusal('account_invalid_request');
   }

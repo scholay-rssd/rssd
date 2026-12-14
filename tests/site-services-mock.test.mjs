@@ -153,11 +153,19 @@ test('the mock signs a client in with PKCE and serves it by its token',async t=>
  // Refreshing replaces both tokens.
  const next=await (await post('token',{grantType:'refresh_token',refreshToken:tokens.refreshToken,clientId:'ime'},plain)).json();
  await failure(await fetch(base+'/api/account/me',{headers:bearer(tokens.accessToken)}),'account_token_invalid');
- await failure(await post('token',{grantType:'refresh_token',refreshToken:tokens.refreshToken,clientId:'ime'},plain),'account_grant_invalid');
  assert.equal((await fetch(base+'/api/account/me',{headers:bearer(next.accessToken)})).status,200);
+ // A made-up refresh token is refused and harms nothing. One this sign-in has used up ends the sign-in,
+ // however many refreshes ago it was replaced.
+ await failure(await post('token',{grantType:'refresh_token',refreshToken:'rssd_rt_'+'x'.repeat(43),clientId:'ime'},plain),'account_grant_invalid');
+ const third=await (await post('token',{grantType:'refresh_token',refreshToken:next.refreshToken,clientId:'ime'},plain)).json();
+ assert.equal((await fetch(base+'/api/account/me',{headers:bearer(third.accessToken)})).status,200);
+ await failure(await post('token',{grantType:'refresh_token',refreshToken:tokens.refreshToken,clientId:'ime'},plain),'account_grant_invalid');
+ await failure(await fetch(base+'/api/account/me',{headers:bearer(third.accessToken)}),'account_token_invalid');
+ await failure(await post('token',{grantType:'refresh_token',refreshToken:third.refreshToken,clientId:'ime'},plain),'account_grant_invalid');
  // Signing out, and a password change, end the client's tokens.
- assert.deepEqual(await (await post('token/revoke',{refreshToken:next.refreshToken},plain)).json(),{signedIn:false});
- await failure(await fetch(base+'/api/account/me',{headers:bearer(next.accessToken)}),'account_token_invalid');
+ const fresh=await (await trade(await code())).json();
+ assert.deepEqual(await (await post('token/revoke',{refreshToken:fresh.refreshToken},plain)).json(),{signedIn:false});
+ await failure(await fetch(base+'/api/account/me',{headers:bearer(fresh.accessToken)}),'account_token_invalid');
  const again=await (await trade(await code())).json();
  assert.equal((await post('password',{current:'long enough',password:'another one'})).status,201);
  await failure(await fetch(base+'/api/account/me',{headers:bearer(again.accessToken)}),'account_token_invalid');
