@@ -93,5 +93,32 @@ class MovedRedirectsTest(unittest.TestCase):
         self.assertIn("include /etc/nginx/snippets/scholay-moved-{site_id}*.conf;", router)
 
 
+    def test_router_keeps_includes_added_after_it(self):
+        import ast
+        source = (Path(__file__).parents[1] / "scripts/configure-site-router.py").read_text()
+        self.assertIn("content+=kept_includes(pathlib.Path(snippet).read_text(),site_id)", source)
+        function = next(node for node in ast.parse(source).body
+                        if isinstance(node, ast.FunctionDef) and node.name == "kept_includes")
+        scope = {"re": __import__("re")}
+        exec(compile(ast.Module([function], []), "configure-site-router.py", "exec"), scope)
+        previous = (
+            "location ^~ /archive/ { root /opt/x; }\n"
+            "include /etc/nginx/snippets/scholay-moved-metho*.conf;\n"
+            "include /etc/nginx/snippets/scholay-community-metho.conf;\n"
+            "  include /etc/nginx/snippets/rssd-guestbook-metho.conf;\n"
+            "include /etc/nginx/snippets/scholay-moved-metho.conf;\n"
+            "include /etc/nginx/snippets/rssd-home-metho.conf;\n"
+            "include /etc/nginx/snippets/rssd-home-metho.conf;\n"
+            "include /etc/nginx/snippets/rssd-guestbook-methodology.conf;\n"
+            "include /etc/nginx/other/rssd-ai-metho.conf;\n"
+            "# include /etc/nginx/snippets/rssd-ai-metho.conf;\n"
+        )
+        self.assertEqual(scope["kept_includes"](previous, "metho"), (
+            "include /etc/nginx/snippets/scholay-community-metho.conf;\n"
+            "include /etc/nginx/snippets/rssd-guestbook-metho.conf;\n"
+            "include /etc/nginx/snippets/rssd-home-metho.conf;\n"
+        ))
+        self.assertEqual(scope["kept_includes"]("location / { }\n", "metho"), "")
+
 if __name__ == "__main__":
     unittest.main()
