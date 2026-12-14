@@ -269,7 +269,8 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
     return response.end(await readFile(join(pages,file)));
    }
    if(request.method==='GET'&&path==='/api/ai/session')return session(request,response);
-   if(request.method==='POST'&&path==='/api/ai/chat'){
+   // /api/ai/v1/chat/completions is the same route under the address an OpenAI-style client asks for.
+   if(request.method==='POST'&&(path==='/api/ai/chat'||path==='/api/ai/v1/chat/completions')){
     const chunks=[];let size=0;
     for await(const part of request){size+=part.length;if(size<=4*1024*1024)chunks.push(part);}
     if(size>4*1024*1024)throw new Refusal('ai_request_too_large');

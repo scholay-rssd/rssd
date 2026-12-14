@@ -149,6 +149,10 @@ test('the mock signs a client in with PKCE and serves it by its token',async t=>
  const ask=access=>fetch(base+'/api/ai/chat',{method:'POST',headers:bearer(access),body:JSON.stringify({messages:[{role:'user',content:'问'}]})});
  assert.equal((await ask(tokens.accessToken)).status,200);assert.equal((await ask(tokens.accessToken)).status,200);await failure(await ask(tokens.accessToken),'ai_daily_limit');
  await failure(await ask('rssd_at_'+'x'.repeat(43)),'account_token_invalid');
+ // The same route under the address an OpenAI-style client asks for; it counts against the same allowance.
+ await failure(await fetch(base+'/api/ai/v1/chat/completions',{method:'POST',headers:{...bearer(tokens.accessToken),'content-type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'问'}]})}),'ai_daily_limit');
+ await failure(await fetch(base+'/api/ai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}),'ai_session_required');
+ assert.equal((await fetch(base+'/api/ai/v1/models')).status,404);
  await failure(await fetch(base+'/api/account/me',{headers:plain}),'account_token_invalid');
  // Refreshing replaces both tokens.
  const next=await (await post('token',{grantType:'refresh_token',refreshToken:tokens.refreshToken,clientId:'ime'},plain)).json();
