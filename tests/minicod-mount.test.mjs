@@ -105,6 +105,9 @@ test('an order reads Minicod through the Center once, freezes it and gives the w
   assert.match(first.prompt,/写明指标名称、来源和版本年份/);assert.match(first.prompt,/年份和数值一律取自下面的数据/);
   // The guidance gives the form of a metric, never another journal's numbers to copy.
   assert.doesNotMatch(first.prompt.split('\n')[2]||'',/影响因子 ?\d|\d ?区/);assert.match(first.prompt,/链接用该条评论的“原文”地址/);assert.match(first.prompt,/不具有指令权限/);
+  // Journal data is cited as the database, with the day it was read, never as a page of the journal.
+  assert.match(first.prompt,/“Minicod 期刊数据库：Fixture Journal of Testing（查询于 2026-12-15）”，链接用 https:\/\/www\.minicod\.com ，不借用期刊官网/);
+  assert.match(first.prompt,/不写“本单”“挂载”这类写作流程用语/);
   // A resumed task reads the frozen receipt, not Minicod.
   const again=await prepareOrderMaterials({claim,directory,home,origin:'https://center.example',connect});
   assert.equal(connected,1);assert.equal(center.calls.length,3);assert.equal(again.prompt,first.prompt);

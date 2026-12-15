@@ -59,8 +59,14 @@ export function orderMounts(brief){
 
 // Minicod data is read through the Center (resources/minicod.mjs). Metrics carry
 // their edition year; comments are individual reports with their own links.
+// Journal data has no public page: the article names the database and links its site, never a page of
+// the journal that does not show the numbers. A paper is cited as itself.
+const MINICOD_JOURNAL='Minicod 期刊数据：';
 function minicodPrompt(page){
-  return `【${page.title}】经 Center 查询 Minicod，读取时间 ${page.capturedAt}${page.truncated?'，内容过长已截断':''}。指标照下面的数据写，写明指标名称、来源和版本年份，格式如“JCR 某年版影响因子 X”“中科院分区表某年版某大类几区（是否 Top）”，年份和数值一律取自下面的数据，不用别处记得的数；不搬运整表数据。投稿评论是投稿人的个人经历，不是期刊的官方信息：引用时写明来源平台和日期，链接用该条评论的“原文”地址，评论少时写明条数；评论之间说法不一致时如实并列。\n${page.text}`;
+  const cite=page.title.startsWith(MINICOD_JOURNAL)
+    ?`正文说明这些数据经 Minicod 期刊数据库汇总；参考文献里这一条写成“Minicod 期刊数据库：${page.title.slice(MINICOD_JOURNAL.length)}（查询于 ${String(page.capturedAt).slice(0,10)}）”，链接用 https://www.minicod.com ，不借用期刊官网或别的页面的链接。`
+    :`参考文献引用论文本身${page.url?'，链接用 '+page.url:''}。`;
+  return `【${page.title}】经 Center 查询 Minicod，读取时间 ${page.capturedAt}${page.truncated?'，内容过长已截断':''}。指标照下面的数据写，写明指标名称、来源和版本年份，格式如“JCR 某年版影响因子 X”“中科院分区表某年版某大类几区（是否 Top）”，年份和数值一律取自下面的数据，不用别处记得的数；不搬运整表数据。${cite}正文和参考文献不写“本单”“挂载”这类写作流程用语。投稿评论是投稿人的个人经历，不是期刊的官方信息：引用时写明来源平台和日期，链接用该条评论的“原文”地址，评论少时写明条数；评论之间说法不一致时如实并列。\n${page.text}`;
 }
 
 function stagedPrompt(page){
