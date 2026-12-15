@@ -1,5 +1,5 @@
-import {readFile,writeFile,mkdir,rename,readlink,access,readdir,lstat,chmod} from 'node:fs/promises';
-import {join,dirname} from 'node:path';
+import {readFile,writeFile,mkdir,rename,readlink,access,readdir,lstat,chmod,realpath,link,unlink} from 'node:fs/promises';
+import {join,dirname,relative} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fork} from 'node:child_process';
 import p from '../contracts/rssd-v1.cjs';
@@ -130,7 +130,8 @@ export async function buildAndActivate({job,site,source,base,baseline,media,bind
   }
   manifest.rssd={requestId:job.id,requestIds:items.map(item=>item.id),packetHash:p.hash(job.packet),operation:operation(job.packet),operationSequence:job.operationSequence,translationBindingPolicy:1,...(job.bindingRefresh?{bindingRefresh:job.bindingRefresh}:{})};
   try{manifest.previousRelease=(await readlink(current)).split(/[\\/]/).at(-1);}catch(error){if(error.code!=='ENOENT')throw error;}
-  await writeFile(join(stage,'release.json'),JSON.stringify(manifest));await makePublic(stage);await rename(stage,target);
+  await writeFile(join(stage,'release.json'),JSON.stringify(manifest));await makePublic(stage);
+  await linkUnchanged(stage,{base,current});await rename(stage,target);
   await activateRelease({base,release:target,verify:()=>verifyRelease(manifest)});
   return receiptFor(items[0],release,site);
 }
@@ -164,6 +165,34 @@ export async function publicModes(path){
   if(info.isFile()&&info.nlink===1)return chmod(path,0o644);
   if(!info.isDirectory())throw Error('Unexpected file type in public release: '+path);
   await chmod(path,0o755);for(const name of await readdir(path))await publicModes(join(path,name));
+}
+/** Every release is a whole site, and a publication changes few of its files. A file of the new release that is
+ * byte for byte the same as the live release's file at the same path becomes a hard link to it, so a release costs
+ * the disk only what changed (the pictures alone are most of a site, and the writing batches publish every few
+ * minutes). The previous release is never written: it has to be a folder in this site's `releases`, only regular
+ * files are linked, and any file that cannot be linked keeps its own copy. The root `index.html` and
+ * `release.json` always keep their own copies; activation checks those two by inode. Returns what was shared. */
+export async function linkUnchanged(stage,{base,current}){
+  const shared={files:0,bytes:0};let previous;
+  try{previous=await realpath(current);}catch(error){if(error.code==='ENOENT')return shared;throw error;}
+  if(dirname(previous)!==await realpath(join(base,'releases'))||!(await lstat(previous)).isDirectory())return shared;
+  const walk=async folder=>{
+    for(const entry of await readdir(folder,{withFileTypes:true})){
+      const path=join(folder,entry.name),name=relative(stage,path);
+      if(entry.isDirectory()){await walk(path);continue;}
+      if(!entry.isFile()||name==='index.html'||name==='release.json')continue;
+      try{
+        const old=join(previous,name),[mine,theirs]=await Promise.all([lstat(path),lstat(old)]);
+        if(!theirs.isFile()||theirs.size!==mine.size||(theirs.mode&0o777)!==(mine.mode&0o777)||mine.nlink!==1)continue;
+        if(!(await readFile(old)).equals(await readFile(path)))continue;
+        const temporary=path+'.rssd-link';await link(old,temporary);
+        try{await rename(temporary,path);}catch(error){await unlink(temporary).catch(()=>{});throw error;}
+        shared.files+=1;shared.bytes+=mine.size;
+      }catch{/* keep this file's own copy */}
+    }
+  };
+  await walk(stage);
+  return shared;
 }
 /** The receipt of one request, `{id,packet,operationSequence}`, whose content is in `release`. */
 export function receiptFor(item,release,site){return {requestId:item.id,contentHash:item.packet.contentHash,packetHash:p.hash(item.packet),revision:item.packet.revision,operation:operation(item.packet),operationSequence:item.operationSequence,release,url:site.origin+item.packet.route,publicUrl:site.origin+'/rssd-content/'+contentKey(item.packet)+'.json'};}
