@@ -286,7 +286,9 @@ Center 的 AI 模块只认一个上游：一个 OpenAI 兼容的地址。模型�
 `/api/ai/session` 和 `/api/ai/chat`：同样的 cookie、CSRF、每日次数和错误码，回答是一段固定的文字。
 它也应答 `/api/account/*`（注册、登录、退出、改密码、用重置码设新密码），账号只存在内存里，停掉就没了；
 登录后 AI 的每日次数按 `--daily-signed-in`（默认 30）算。站长的"生成重置码"在假服务里是
-`POST /mock/reset-code`，请求体 `{"email": "…"}`。
+`POST /mock/reset-code`，请求体 `{"email": "…"}`。加 `--email-codes` 时站点开着邮箱验证码：
+假服务不真的发信，把验证码打印在终端，也可以用 `GET /mock/email-code?email=…&purpose=register`
+（或 `reset`）取最近的一个。
 客户端登录也能试：用 `--client ime=xsime://sign-in` 登记一个客户端（可以写多次），之后
 `/api/account/authorize*`、`/api/account/token*`、`/api/account/me` 和带令牌的 `/api/ai/*` 都照约定应答。
 
@@ -370,6 +372,19 @@ Center 线上没有配置发信服务，所以第一版是**邮箱加密码、�
 - 客户端登录（PKCE、用户令牌）当时没有做，第 6 步补上了，见下一小节。
 
 配了发信服务之后要补：注册验证码、邮件找回密码，以及已有账号的邮箱确认。表里已经留了 `emailVerifiedAt`。
+
+### 邮箱验证码（2026-12-15）
+
+Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账号可以寄六位验证码：
+
+- 站长在「站点服务」页给站点打开「注册和找回密码用邮箱验证码」，可以填邮件里显示的站点名称（`mailName`）。
+  Center 没配发信时这个开关不能打开。
+- 开着时，`/api/account/session` 应答 `emailCodes: true`。页面先 `POST /api/account/email-code`
+  `{email, purpose}`（`register` 或 `reset`），注册时带上 `code`；找回密码用 `{email, code, password}`
+  调 `password/reset`。站长给的重置码照旧能用。
+- 验证码 15 分钟有效、用一次、错 5 次作废，同一邮箱一分钟只能寄一次。找回密码时邮箱没注册也应答"已寄出"，不发信。
+- 用验证码注册或找回密码时记下 `emailVerifiedAt`。已有账号的邮箱确认还没有做。
+- 站点的 nginx 要多放行一条 `location = /api/account/email-code`。
 
 接口和错误代码以 rssd-center 的 `rssd/SITE-SERVICES.md` 为准；本地假服务（见下文）照同一份约定应答 `/api/account/*`。
 

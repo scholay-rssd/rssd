@@ -75,7 +75,7 @@ test('the mock registers, signs in and out, and counts a signed-in visitor again
  };
  const ask=()=>fetch(base+'/api/ai/chat',{method:'POST',headers:headers(),body:JSON.stringify({messages:[{role:'user',content:'问'}]})});
  // The account routes share the visitor cookie and its token with the AI routes.
- assert.deepEqual(await (await call('session')).json(),{csrf:b.session.csrf,signedIn:false,account:null,registration:true});
+ assert.deepEqual(await (await call('session')).json(),{csrf:b.session.csrf,signedIn:false,account:null,registration:true,emailCodes:false});
  assert.equal((await ask()).status,200);await failure(await ask(),'ai_daily_limit');
  await failure(await call('register',{email:'reader',password:'long enough'}),'account_invalid_email');
  await failure(await call('register',{email:'reader@mail.example',password:'short'}),'account_invalid_password');
@@ -162,4 +162,28 @@ test('the mock signs a client in with PKCE and serves it by its token',async t=>
  assert.equal((await post('password',{current:'long enough',password:'another one'})).status,201);
  await failure(await fetch(base+'/api/account/me',{headers:bearer(again.accessToken)}),'account_token_invalid');
  await failure(await post('token',{grantType:'password'},plain),'account_invalid_request');
+});
+
+test('with --email-codes the mock prints a code instead of mailing it, and registering and resetting need it',async t=>{
+ const {base,open}=await start(t,{emailCodes:true}),b=await open();
+ const post=(route,body)=>fetch(base+'/api/account/'+route,{method:'POST',headers:b.headers,body:JSON.stringify(body)});
+ const latest=async purpose=>(await (await fetch(base+'/mock/email-code?email=reader@mail.example&purpose='+purpose)).json()).code;
+ assert.equal((await (await fetch(base+'/api/account/session',{headers:{cookie:b.cookie}})).json()).emailCodes,true);
+ await failure(await post('register',{email:'reader@mail.example',password:'long enough'}),'account_email_code_invalid');
+ const log=t.mock.method(console,'log',()=>{});
+ assert.deepEqual(await (await post('email-code',{email:'Reader@mail.example',purpose:'register'})).json(),{sent:true,expiresIn:900});
+ const code=await latest('register');assert.match(code,/^\d{6}$/);assert(log.mock.calls[0].arguments[0].includes(code));
+ assert.equal((await post('register',{email:'reader@mail.example',password:'long enough',code})).status,201);
+ await failure(await post('email-code',{email:'reader@mail.example',purpose:'register'}),'account_email_taken');
+ // Nothing is mailed to an address without an account, and the answer is the same.
+ assert.deepEqual(await (await post('email-code',{email:'nobody@mail.example',purpose:'reset'})).json(),{sent:true,expiresIn:900});
+ assert.equal((await fetch(base+'/mock/email-code?email=nobody@mail.example&purpose=reset')).status,404);
+ await post('email-code',{email:'reader@mail.example',purpose:'reset'});
+ const reset=await latest('reset');
+ await failure(await post('password/reset',{email:'reader@mail.example',code:reset==='000000'?'111111':'000000',password:'another one'}),'account_email_code_invalid');
+ assert.deepEqual(await (await post('password/reset',{email:'reader@mail.example',code:reset,password:'another one'})).json(),{signedIn:false,account:null});
+ assert.equal((await post('sign-in',{email:'reader@mail.example',password:'another one'})).status,201);
+ // Without the option the route is off and registering takes no code.
+ const plain=await start(t),visitor=await plain.open();
+ await failure(await fetch(plain.base+'/api/account/email-code',{method:'POST',headers:visitor.headers,body:JSON.stringify({email:'reader@mail.example',purpose:'register'})}),'account_email_codes_off');
 });
