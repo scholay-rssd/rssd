@@ -17,6 +17,12 @@ def kept_includes(previous,site_id):
   line=line.strip()
   if mine.fullmatch(line) and not line.startswith('include /etc/nginx/snippets/scholay-moved-') and line not in kept: kept.append(line)
  return ''.join(line+'\n' for line in kept)
+def media_location(base):
+ """Published pictures are named by their content hash (display and cover copies by the original's
+ hash and their encoding), so a browser keeps them a year without asking again; other files ask each time."""
+ return (f'location ^~ /article-media/ {{ root {base}/web/current; try_files $uri =404; add_header Cache-Control "no-cache";\n'
+  f'    location ~ "^/article-media/[a-f0-9]{{64}}(\\.w[0-9]+q[0-9]+)?\\.(png|jpg|webp)$" {{ try_files $uri =404; add_header Cache-Control "public, max-age=31536000, immutable"; }}\n'
+  '}\n')
 def write_config(path,content):
  p=pathlib.Path(path)
  if p.exists(): shutil.copy2(p,backup/p.name)
@@ -55,9 +61,10 @@ retired={'showcase':'/archive/','graph':'/archive/'}
 if site_id=='piggytuck': retired['gallery']='/works/'
 for route,target in retired.items():
  content+=f'location ^~ /{route}/ {{ return 301 {target}; }}\n'
-for route in ['journal','calendar','gallery','roadmap','display','works','projects','project-notes','organization','archive','news','history','open-source','article-media','about']:
+for route in ['journal','calendar','gallery','roadmap','display','works','projects','project-notes','organization','archive','news','history','open-source','about']:
  if route in retired: continue
  content+=f'location ^~ /{route}/ {{ root {base}/web/current; index index.html; try_files $uri $uri/ =404; add_header Cache-Control "no-cache"; }}\n'
+content+=media_location(base)
 for file in ['site-theme.css','site-calendar.js','site-content.json','published-content.json','site-logo.png','site-logo.webp','site-logo.jpg','site-logo.svg','sitemap-content.xml','content-feed.xml','release.json']:
  content+=f'location = /{file} {{ root {base}/web/current; try_files $uri =404; add_header Cache-Control "no-cache"; }}\n'
 # Articles moved to another site keep their 301s when these routes are rewritten (configure-moved-redirects.py).

@@ -93,6 +93,27 @@ class MovedRedirectsTest(unittest.TestCase):
         self.assertIn("include /etc/nginx/snippets/scholay-moved-{site_id}*.conf;", router)
 
 
+    def test_router_caches_hashed_pictures_for_a_year(self):
+        import ast, re
+        source = (Path(__file__).parents[1] / "scripts/configure-site-router.py").read_text()
+        self.assertIn("content+=media_location(base)", source)
+        self.assertNotIn("'article-media','about'", source)
+        function = next(node for node in ast.parse(source).body
+                        if isinstance(node, ast.FunctionDef) and node.name == "media_location")
+        scope = {}
+        exec(compile(ast.Module([function], []), "configure-site-router.py", "exec"), scope)
+        block = scope["media_location"]("/opt/scholay-sites/metho")
+        self.assertTrue(block.startswith("location ^~ /article-media/ { root /opt/scholay-sites/metho/web/current;"))
+        self.assertIn('add_header Cache-Control "no-cache";', block)
+        self.assertEqual(block.count("{"), block.count("}"))
+        pattern = re.search(r'location ~ "([^"]+)"', block).group(1)
+        self.assertIn('Cache-Control "public, max-age=31536000, immutable"', block)
+        h = "a" * 64
+        for name in [h + ".png", h + ".jpg", h + ".webp", h + ".w1600q82.webp", h + ".w640q78.webp"]:
+            self.assertRegex("/article-media/" + name, pattern)
+        for name in ["cover.png", h + ".svg", h[:-1] + ".png", h + ".png/x", "x/" + h + ".png"]:
+            self.assertNotRegex("/article-media/" + name, pattern)
+
     def test_router_keeps_includes_added_after_it(self):
         import ast
         source = (Path(__file__).parents[1] / "scripts/configure-site-router.py").read_text()
