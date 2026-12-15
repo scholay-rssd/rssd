@@ -6,13 +6,15 @@
 //   node scripts/rssd-site-services-mock.mjs [--port 8791] [--origin http://localhost:5173]
 //        [--client ime=xsime://sign-in]
 //        [--daily 3] [--daily-signed-in 30] [--per-minute 10] [--delay 40] [--models fast,deep] [--own-key]
-//        [--no-registration]
+//        [--no-registration] [--email-codes]
 //
 // Point the application's dev server at it (proxy /api to this port), or give --origin so a page
 // served from another port may call it directly.
 // A question that starts with "/fail <code>" is refused with that error code, to try out each case.
 // Accounts live in memory until the mock stops. The owner's "reset code" button is stood in for by
-// POST /mock/reset-code {"email": …}, which only the mock has.
+// POST /mock/reset-code {"email": …}, which only the mock has. With --email-codes the site mails
+// six-digit codes for registering and resetting a password; the mock prints each code instead of
+// mailing it, and GET /mock/email-code?email=…&purpose=… returns the latest one.
 import {createServer} from 'node:http';
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
@@ -29,16 +31,16 @@ export const ERRORS={
  account_session_required:[403,'请刷新页面后重试'],account_invalid_request:[400,'请求格式不正确'],account_invalid_email:[400,'邮箱格式不正确'],
  account_invalid_password:[400,'密码需要 8 到 200 个字符'],account_registration_closed:[403,'本站暂未开放注册'],account_email_taken:[409,'这个邮箱已经注册，请直接登录'],
  account_sign_in_failed:[401,'邮箱或密码不正确'],account_sign_in_required:[401,'请先登录'],account_wrong_password:[403,'当前密码不正确'],
- account_reset_code_invalid:[403,'重置码无效或已过期'],account_rate_limited:[429,'操作过于频繁，请稍后再试'],
+ account_reset_code_invalid:[403,'重置码无效或已过期'],account_email_code_invalid:[403,'验证码不正确或已过期'],account_email_codes_off:[403,'本站暂不发送邮件验证码'],account_rate_limited:[429,'操作过于频繁，请稍后再试'],
  account_client_unknown:[400,'这个应用没有在本站登记'],account_grant_invalid:[400,'请重新登录'],account_token_invalid:[401,'登录已过期'],
 };
 class Refusal extends Error{constructor(code){super(ERRORS[code][1]);this.code=code;this.status=ERRORS[code][0];}}
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const text=content=>typeof content==='string'?content:Array.isArray(content)?content.map(part=>typeof part?.text==='string'?part.text:'').join(''):'';
 
-export function createMockServer({origin=null,daily=3,dailySignedIn=30,registration=true,clients=[],accessSeconds=3600,perMinute=10,delay=40,models=['mock-model'],ownKey=false,maxBodyBytes=1048576,now=Date.now}={}){
+export function createMockServer({origin=null,daily=3,dailySignedIn=30,registration=true,emailCodes=false,clients=[],accessSeconds=3600,perMinute=10,delay=40,models=['mock-model'],ownKey=false,maxBodyBytes=1048576,now=Date.now}={}){
  const secret=randomBytes(32),sign=value=>createHmac('sha256',secret).update(value).digest('hex');
- const used=new Map(),recent=new Map(),accounts=new Map(),sessions=new Map(),codes=new Map(),failures=new Map();
+ const used=new Map(),recent=new Map(),accounts=new Map(),sessions=new Map(),codes=new Map(),failures=new Map(),mailed=new Map();
  // A client's sign-ins: codes waiting to be traded, and the tokens it holds.
  const grants=new Map(),held=new Set();
  const day=()=>new Date(now()).toISOString().slice(0,10);
@@ -126,7 +128,7 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    const headers={};
    if(!visitor){visitor=randomBytes(24).toString('hex');headers['Set-Cookie']=`${COOKIE}=${visitor}.${sign('cookie:'+visitor)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`;}
    const email=accountOf(request);
-   return json(request,response,200,{csrf:sign('csrf:'+visitor),signedIn:Boolean(email),account:email?{email}:null,registration},headers);
+   return json(request,response,200,{csrf:sign('csrf:'+visitor),signedIn:Boolean(email),account:email?{email}:null,registration,emailCodes},headers);
   }
   if(request.method==='GET'&&route==='me'){const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');return json(request,response,200,{account:{email:found.email},client:{id:found.clientId}});}
   if(request.method!=='POST')return false;
@@ -167,9 +169,30 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    callback.searchParams.set('code',code);callback.searchParams.set('state',body.state);
    return json(request,response,201,{callback:callback.toString()});
   }
+  // A mailed code: 15 minutes, used once, five wrong tries. The real service also limits how often one is sent.
+  const spend=(email,purpose,code)=>{
+   const key=purpose+':'+email,item=mailed.get(key);
+   if(!item||item.expires<=now()||item.tries>=5)return false;
+   if(!equal(item.code,code)){item.tries+=1;return false;}
+   mailed.delete(key);return true;
+  };
+  if(route==='email-code'){
+   if(!emailCodes)throw new Refusal('account_email_codes_off');
+   const body=fields(raw,['email','purpose']),email=address(body.email);
+   if(!['register','reset'].includes(body.purpose))throw new Refusal('account_invalid_request');
+   if(body.purpose==='register'&&!registration)throw new Refusal('account_registration_closed');
+   if(body.purpose==='register'&&accounts.has(email))throw new Refusal('account_email_taken');
+   if(body.purpose==='register'||accounts.has(email)){
+    const code=String(randomBytes(4).readUInt32BE()%1000000).padStart(6,'0');
+    mailed.set(body.purpose+':'+email,{code,expires:now()+15*MINUTE,tries:0});
+    console.log(`[mock mail] ${body.purpose} code for ${email}: ${code}`);
+   }
+   return json(request,response,201,{sent:true,expiresIn:900});
+  }
   if(route==='register'){
    if(!registration)throw new Refusal('account_registration_closed');
-   const body=fields(raw,['email','password']),email=address(body.email),secret=secretOf(body.password);
+   const body=fields(raw,emailCodes?['email','password','code']:['email','password']),email=address(body.email),secret=secretOf(body.password);
+   if(emailCodes&&!spend(email,'register',body.code))throw new Refusal('account_email_code_invalid');
    if(accounts.has(email))throw new Refusal('account_email_taken');
    setPassword(email,secret);
    return json(request,response,201,{signedIn:true,account:{email}},signedInAs(email));
@@ -187,6 +210,12 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    if(!matches(email,body.current))throw new Refusal('account_wrong_password');
    setPassword(email,secret);
    return json(request,response,201,{signedIn:true,account:{email}},signedInAs(email));
+  }
+  if(route==='password/reset'&&raw&&/"email"/.test(raw.toString('utf8'))){
+   const body=fields(raw,['email','code','password']),email=address(body.email),secret=secretOf(body.password);
+   if(!emailCodes||!spend(email,'reset',body.code)||!accounts.has(email))throw new Refusal('account_email_code_invalid');
+   setPassword(email,secret);
+   return json(request,response,201,{signedIn:false,account:null},signedOut);
   }
   if(route==='password/reset'){
    const body=fields(raw,['code','password']),secret=secretOf(body.password),email=codes.get(body.code);
@@ -225,6 +254,10 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
     if(account(request,response,path.slice('/api/account/'.length),request.method==='POST'?await read(request):null)!==false)return;
    }
    if(request.method==='POST'&&path==='/mock/reset-code')return resetCode(request,response,await read(request));
+   if(request.method==='GET'&&path==='/mock/email-code'){
+    const query=new URL(request.url,'http://localhost').searchParams,item=mailed.get(query.get('purpose')+':'+String(query.get('email')||'').trim().toLowerCase());
+    return item?json(request,response,200,{code:item.code}):json(request,response,404,{error:{code:'not_found',message:'No code was mailed to that address'}});
+   }
    json(request,response,404,{error:{code:'not_found',message:'The mock serves /api/ai/session, /api/ai/chat and the /api/account routes of docs/app-sites.md'}});
   }catch(error){
    if(response.headersSent)return response.end();
@@ -243,6 +276,7 @@ function options(argv){
   else if(name==='--daily')result.daily=Number(value());
   else if(name==='--daily-signed-in')result.dailySignedIn=Number(value());
   else if(name==='--no-registration')result.registration=false;
+  else if(name==='--email-codes')result.emailCodes=true;
   else if(name==='--client'){
    // --client id=redirect-uri[,redirect-uri]  (repeatable)
    const [id,uris]=value().split(/=(.*)/s);if(!/^[a-z][a-z0-9-]{1,48}$/.test(id||'')||!uris)throw Error('--client needs id=redirect-uri');
