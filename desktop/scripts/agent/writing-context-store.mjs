@@ -7,6 +7,7 @@ import {emptyWritingContext,migrateSourcesToContext,validateWritingContext,publi
 import {withFileLock} from '../../../scripts/editorial-lock.mjs';
 import {listConnectors,browseConnector,resolveRssMount,searchRssMount,readRssArticle,resolveWebMount,readPublicPage,webSearchCandidate,knownUrlCandidate,importLocalFile,loadImportedFile,resolveFileMount,searchFileChapters,readFileFragment,resolveGithubMount,readGithubFile,fileEvidence,loadSignals,resolveSignalsMount,resolveExistingMount,readExistingWork} from './resources/index.mjs';
 import {cachePath,validateGithubPath} from './resources/github.mjs';
+import {readMinicod,minicodCenter,resolveMinicodMount} from './resources/minicod.mjs';
 import {parseMountSpec} from './resources/mount-spec.mjs';
 
 const hash=value=>createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
@@ -74,7 +75,7 @@ function requireMount(context,mountId,versionId){
  return mountView(context,mount);
 }
 
-export async function resolveMountInput(store,task,input,{signals,fetcher=fetch}={}){
+export async function resolveMountInput(store,task,input,{signals,fetcher=fetch,minicod}={}){
  const kind=input.kind,spaceId=spaceIdOf(task,store);
  if(kind==='rss')return resolveRssMount(spaceId,store.root,input);
  if(kind==='web'){
@@ -89,6 +90,7 @@ export async function resolveMountInput(store,task,input,{signals,fetcher=fetch}
  }
  if(kind==='github')return resolveGithubMount(input,fetcher);
  if(kind==='signals')return resolveSignalsMount(signals||await loadSignals({snapshot:input.snapshot,fetcher}),input);
+ if(kind==='minicod')return resolveMinicodMount(await readMinicod(minicod||await minicodCenter(),input),input);
  if(kind==='existing')return resolveExistingMount(store.root,input);
  throw Error('未知资料来源');
 }
@@ -224,6 +226,10 @@ export async function searchMount(store,task,mountId,query,params={}){
   const items=(version.snapshot.items||[]).filter(item=>!query||String(item.term||'').toLowerCase().includes(String(query).toLowerCase()));
   return {items,role:'lead',note:'选题线索，不是新闻全文'};
  }
+ if(kind==='minicod'){
+  const needle=String(query||'').toLowerCase(),lines=String(version.snapshot.text||'').split('\n').filter(line=>!needle||line.toLowerCase().includes(needle));
+  return {items:lines.slice(0,60).map(text=>({text})),note:'Minicod 数据；评论是投稿人的个人经历'};
+ }
  if(kind==='existing'){
   const items=version.snapshot.items||(version.snapshot.id?[{id:version.snapshot.id,title:version.snapshot.title}]:[]);
   return {items:items.filter(item=>!query||JSON.stringify(item).toLowerCase().includes(String(query).toLowerCase()))};
@@ -292,6 +298,11 @@ export async function readMount(store,task,mountId,locator={},params={}){
  else if(kind==='signals'){
   const item=(version.snapshot.items||[]).find(row=>row.id===locator.id||row.term===locator.term)||version.snapshot.items?.[0];
   evidence=recordEvidence(current,mount,{locator:{term:item?.term,platformId:item?.platformId,observedAt:version.snapshot.observedAt},text:JSON.stringify(item||{note:'选题线索'},null,2),gap:'选题线索，查找原文后才能形成事实依据'});
+ }
+ else if(kind==='minicod'){
+  const snapshot=version.snapshot||{};
+  evidence=recordEvidence(current,mount,{locator:{...resource.locator,title:resource.title,...(snapshot.url?{url:snapshot.url}:{}),readAt:snapshot.readAt},text:snapshot.text,hash:version.contentHash,truncated:snapshot.truncated===true});
+  for(const link of (snapshot.links||[]).slice(0,50))recordEvidence(current,mount,{locator:{url:link.url,title:link.title,via:'minicod',readAt:snapshot.readAt},text:link.text});
  }
  else if(kind==='existing'){
   const id=locator.id||resource.locator.id||version.snapshot.id;

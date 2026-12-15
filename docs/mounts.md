@@ -49,12 +49,14 @@
 | `rss` | RSS 资料库 | 由任务指定 | 本机 RSS 资料库 |
 | `file` | 本地文件 | 由任务指定 | 导入的 EPUB、PDF、Markdown、TXT |
 | `github` | GitHub 仓库 | 由任务指定 | 匿名读取公开仓库 |
+| `minicod` | 期刊与论文（Minicod） | 证据 | 经 Center 查询 Minicod：期刊数据、投稿评论，按 DOI 查论文 |
 | `existing` | 已有资料 | 背景 | 本站已有作品、日历、历史记录 |
 
 可用范围：
 
 - 桌面端交互写作：可用。
 - 无人值守的单篇产出（`desktop/scripts/agent/headless/produce.mjs` 的 `--mount`）：可用。
+- Center 订单：`web`（网址）、`stage` 和 `minicod` 可以写在选题简述开头的 `mount:` 行里，设备认领后、动笔前读取（`scripts/rssd-order-materials.mjs`），读到的内容冻结在任务目录的 `order-materials.json`。
 - 选题入池：热榜可用。`rssd center pool-leads` 列出热榜词作为线索（`scripts/rssd-topic-leads.mjs`），
   选题连同线索用 `rssd center pool-add` 入池（`scripts/rssd-topic-pool.mjs`）。
 - 调度器的即时选题（`scripts/rssd-multisite-*.mjs`）：不可用。它要求每个题在选题时就带已核验并冻结的
@@ -178,7 +180,25 @@
 - 要求：热点只用于产生题目；题目确定后，认领的一方仍须读取一手来源作为证据。
 - 未做：从热榜词到题目这一步不是自动的；调度器的即时选题不读热榜。
 
-## 六、已知缺口
+## 六、例：用 Minicod 写期刊介绍
+
+- 角色：证据。期刊的指标和投稿评论直接写进正文；评论是投稿人的个人经历，按评论引用，不当作期刊的官方信息。
+- 宿主：Center（rssd-center 的 `rssd/MINICOD.md`）。密钥只在 Center 的私有配置里，设备用自己的 Center 凭据经 `/api/rssd/v1/minicod` 查询，Center 只转发期刊和论文的读取，并替所有调用方守住 Minicod 的限额（每秒 3 次、每分钟 60 次）。每次查询都计费。
+- 写法：
+
+  ```
+  ---
+  mount: minicod:journal=0028-0836
+  ---
+  ```
+
+  `journal=` 可写 ISSN、Minicod 期刊编号或刊名全称（ISSN 最稳）；`comments=` 是读取的评论条数，默认 20，最多 50，写 0 不读评论。`paper=<DOI>` 读一篇论文的记录和摘要。不带 `journal=` 或 `paper=` 的值按期刊处理，像 DOI 的按论文处理。
+- 读到的内容：期刊的出版信息、各榜单指标及其版本年份（JCR、中科院分区表、新锐期刊分区表、SJR、CWTS、JUFO）、国际期刊预警名单、投稿要求，Minicod 汇总的投稿评论统计，以及最新若干条评论原话和各自的原文链接（发表记、MedSci、SciRev 等）。评论的结果、标签和天数由 Minicod 从文字里提取，可能有误，以原话为准。
+- 可用范围：Center 订单、桌面端交互写作、无人值守的单篇产出（`--mount minicod:…`）。连接器从本机的 Center 连接取凭据；没有 Center 连接或 Center 没配置密钥时读取失败，不会改用别的来源。
+- 冻结：Center 订单读到的内容冻结在 `order-materials.json`，续写不再重新查询；桌面写作时记为本篇的证据，评论的原文链接也记为已读，引用评论时与证据对得上。
+- 公开稿件：指标照数据写并注明来源和版本年份；评论可以引用原话并附原文链接；不搬运整表数据。
+
+## 七、已知缺口
 
 - 没有一份机器可读的挂载总表。本页是人工维护的清单，各处登记是否一致由 `tests/mount-consistency.test.mjs` 检查。
 - 规则、声音、版式、界面四种角色没有统一的角色字段。

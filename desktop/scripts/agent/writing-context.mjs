@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {cleanCitationUrl} from '../../../scripts/clean-citation-urls.mjs';
 export const WRITING_CONTEXT_SCHEMA=1;
-export const CONNECTOR_IDS=['rss','web','file','github','signals','existing'];
+export const CONNECTOR_IDS=['rss','web','file','github','signals','minicod','existing'];
 export const MOUNT_ROLES=['evidence','background','lead','style'];
 export const MOUNT_STATES=['parsing','ready','partial','failed','needs_ocr','unavailable'];
 // Reads made through the library's own tools rather than a mount. Their
