@@ -60,6 +60,8 @@ function host(){
     if(url.endsWith('/busy.png'))throw fail('图片服务响应 503',{status:503});
     if(url.endsWith('/limited.png'))throw fail('搜图服务暂时限流，请稍后重试',{status:429});
     if(url.endsWith('/slow.png'))throw fail('图片服务响应超时，请重试');
+    if(url.endsWith('/expired.png'))throw fail('certificate has expired',{code:'CERT_HAS_EXPIRED'});
+    if(url.endsWith('/proxied.png'))throw fail('self-signed certificate in certificate chain',{code:'SELF_SIGNED_CERT_IN_CHAIN'});
     throw Error('unexpected fetch '+url);
   };
   return {calls,fetchBytes};
@@ -71,17 +73,20 @@ test('before a session ends, the device fetches each public picture; one refused
     {id:'body',type:'paragraph',state:'ready',text:'正文。',sourceIds:[]},
     image('ok','https://example.org/ok.png'),image('blocked','https://example.org/blocked.png'),image('gone','https://example.org/gone.png'),
     image('page','https://example.org/page.png'),image('busy','https://example.org/busy.png'),image('limited','https://example.org/limited.png'),
-    image('slow','https://example.org/slow.png'),image('han','https://example.org/图.png'),
+    image('slow','https://example.org/slow.png'),image('expired','https://example.org/expired.png'),image('proxied','https://example.org/proxied.png'),
+    image('han','https://example.org/图.png'),
     // Center media and addresses that are not http(s) are the import's, as before.
     image('center',origin+'/api/rssd/v1/media/'+'a'.repeat(64)+'/raw'),image('relative','/api/rssd/v1/media/'+'b'.repeat(64)+'/raw'),
   ]};
   const findings=await checkNotebookPictures({notebook,home,directory,origin,workspaceId,fetchBytes});
   // Each finding names the picture last, as caption findings do, so the repair turn shows its caption.
-  assert.deepEqual(findings.map(f=>f.match(/：([^：\s]+)$/)[1]),['blocked','gone','page']);
+  assert.deepEqual(findings.map(f=>f.match(/：([^：\s]+)$/)[1]),['blocked','gone','page','expired']);
   assert.match(findings[0],/^图片文件无法下载或导入，换一张能直接下载的图片文件，图注的来源链接改成新图的出处页（图片服务响应 403：https:\/\/example\.org\/blocked\.png）：blocked$/);
   assert.match(findings[2],/Only PNG, JPEG and WebP images are accepted/);
+  // A host whose own certificate expired stays that way; a chain this device cannot verify may be a proxy here.
+  assert.match(findings[3],/certificate has expired：https:\/\/example\.org\/expired\.png）：expired$/);
   // The import reads the address from Markdown, which normalizes it; the check fetches and keys the same address.
-  assert.deepEqual(calls,['ok','blocked','gone','page','busy','limited','slow','%E5%9B%BE'].map(n=>'https://example.org/'+n+'.png'));
+  assert.deepEqual(calls,['ok','blocked','gone','page','busy','limited','slow','expired','proxied','%E5%9B%BE'].map(n=>'https://example.org/'+n+'.png'));
   const mapping=JSON.parse(await readFile(join(directory,'media-sources.json'),'utf8'));
   assert.deepEqual(Object.keys(mapping).sort(),['https://example.org/%E5%9B%BE.png','https://example.org/ok.png']);
   const id=mapping['https://example.org/ok.png'].id;
@@ -90,7 +95,7 @@ test('before a session ends, the device fetches each public picture; one refused
   // A second check fetches only what was not kept: refusals and answers that may pass now.
   calls.length=0;
   await checkNotebookPictures({notebook,home,directory,origin,workspaceId,fetchBytes});
-  assert.deepEqual(calls,['blocked','gone','page','busy','limited','slow'].map(n=>'https://example.org/'+n+'.png'));
+  assert.deepEqual(calls,['blocked','gone','page','busy','limited','slow','expired','proxied'].map(n=>'https://example.org/'+n+'.png'));
 });
 
 test('the import reuses what the check fetched, and marks a picture refused for good as refused',async t=>{
@@ -106,7 +111,7 @@ test('the import reuses what the check fetched, and marks a picture refused for 
   // An address written with raw Chinese characters is replaced too, in the body and in the notebook.
   assert.doesNotMatch(imported.bodyMarkdown,/example\.org/);
   assert.ok(imported.metadata.notebook.blocks.every(block=>block.text.startsWith(origin+'/api/rssd/v1/media/')));
-  for(const [name,refused] of [['blocked',true],['gone',true],['page',true],['busy',false],['limited',false],['slow',false]]){
+  for(const [name,refused] of [['blocked',true],['gone',true],['page',true],['busy',false],['limited',false],['slow',false],['expired',true],['proxied',false]]){
     const failing={...edition,bodyMarkdown:'正文。\n\n![图](https://example.org/'+name+'.png)'};
     await assert.rejects(prepareEditionMedia({edition:failing,home,directory,client,workspaceId,fetchBytes}),error=>error.refused===refused&&error.message.endsWith('：https://example.org/'+name+'.png'),name);
   }

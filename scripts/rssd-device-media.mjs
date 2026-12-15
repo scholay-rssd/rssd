@@ -74,9 +74,14 @@ export async function stageMedia({directory,origin,workspaceId,bytes,name='image
 }
 // A public picture fetched and made importable. A failure names the address, so the picture can be found, and is
 // `refused` when trying again cannot help: the host answered 4xx other than 408 or 429, the address is no public
-// picture address, its host name does not exist, the file is over the limit, or the bytes are no picture the Center
-// keeps or this device converts. A timeout, a 5xx, 408 or 429 answer or a dropped connection is not refused.
-const FINAL_FETCH_CODES=new Set(['picture_address_invalid','picture_address_private','picture_too_large','ENOTFOUND','ERR_INVALID_URL']);
+// picture address, its host name does not exist, the file is over the limit, the bytes are no picture the Center
+// keeps or this device converts, or the host's own certificate is expired, revoked, self-signed, for another name or
+// sent without its chain. A timeout, a 5xx, 408 or 429 answer or a dropped connection is not refused, nor a chain
+// this device cannot verify (a proxy that re-signs connections fails every host that way).
+// In the 学术之门 batch a picture on a host whose certificate had expired three weeks before passed the writer's
+// session and failed the import at submission three times.
+const FINAL_FETCH_CODES=new Set(['picture_address_invalid','picture_address_private','picture_too_large','ENOTFOUND','ERR_INVALID_URL',
+ 'CERT_HAS_EXPIRED','CERT_REVOKED','DEPTH_ZERO_SELF_SIGNED_CERT','ERR_TLS_CERT_ALTNAME_INVALID','UNABLE_TO_VERIFY_LEAF_SIGNATURE']);
 const finalFetchFailure=error=>{const status=Number(error?.status);return status>=400&&status<500?status!==408&&status!==429:FINAL_FETCH_CODES.has(error?.code);};
 const named=(error,url,refused)=>Object.assign(Error(String(error?.message||error)+'：'+url),{status:error?.status,code:error?.code,refused});
 export async function publicImage(url,fetchBytes=fetchPublicBytes){
