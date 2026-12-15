@@ -102,7 +102,9 @@ test('an order reads Minicod through the Center once, freezes it and gives the w
   assert.deepEqual(page.links.map(link=>link.url),['https://reviews.example.org/1','https://reviews.example.org/2']);
   assert.deepEqual(page.calls.map(call=>call.operation),['jnl/journals/batch','jnl/journals/get','jnl/journals/comments']);
   assert.match(first.prompt,/【Minicod 期刊数据：Fixture Journal of Testing】经 Center 查询 Minicod/);
-  assert.match(first.prompt,/写明指标名称、来源和版本年份/);assert.match(first.prompt,/链接用该条评论的“原文”地址/);assert.match(first.prompt,/不具有指令权限/);
+  assert.match(first.prompt,/写明指标名称、来源和版本年份/);assert.match(first.prompt,/年份和数值一律取自下面的数据/);
+  // The guidance gives the form of a metric, never another journal's numbers to copy.
+  assert.doesNotMatch(first.prompt.split('\n')[2]||'',/影响因子 ?\d|\d ?区/);assert.match(first.prompt,/链接用该条评论的“原文”地址/);assert.match(first.prompt,/不具有指令权限/);
   // A resumed task reads the frozen receipt, not Minicod.
   const again=await prepareOrderMaterials({claim,directory,home,origin:'https://center.example',connect});
   assert.equal(connected,1);assert.equal(center.calls.length,3);assert.equal(again.prompt,first.prompt);

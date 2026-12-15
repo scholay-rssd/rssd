@@ -60,7 +60,7 @@ export function orderMounts(brief){
 // Minicod data is read through the Center (resources/minicod.mjs). Metrics carry
 // their edition year; comments are individual reports with their own links.
 function minicodPrompt(page){
-  return `【${page.title}】经 Center 查询 Minicod，读取时间 ${page.capturedAt}${page.truncated?'，内容过长已截断':''}。指标照数据写，写明指标名称、来源和版本年份，例如“JCR 2025 影响因子 56.1”“中科院分区表 2025 年版综合性期刊 1 区 Top”；不搬运整表数据。投稿评论是投稿人的个人经历，不是期刊的官方信息：引用时写明来源平台和日期，链接用该条评论的“原文”地址，评论少时写明条数；评论之间说法不一致时如实并列。\n${page.text}`;
+  return `【${page.title}】经 Center 查询 Minicod，读取时间 ${page.capturedAt}${page.truncated?'，内容过长已截断':''}。指标照下面的数据写，写明指标名称、来源和版本年份，格式如“JCR 某年版影响因子 X”“中科院分区表某年版某大类几区（是否 Top）”，年份和数值一律取自下面的数据，不用别处记得的数；不搬运整表数据。投稿评论是投稿人的个人经历，不是期刊的官方信息：引用时写明来源平台和日期，链接用该条评论的“原文”地址，评论少时写明条数；评论之间说法不一致时如实并列。\n${page.text}`;
 }
 
 function stagedPrompt(page){
