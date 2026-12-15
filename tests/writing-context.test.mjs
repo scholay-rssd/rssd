@@ -188,6 +188,21 @@ test('network failure is visible and fetch time is not a publication date',async
  assert.equal(candidate.acquiredVia,'search');
 });
 
+test('a Minicod mount is read through the Center, and citing a comment cites what was read',async t=>{
+ const {store,task}=await fixture(t);
+ const data={'jnl/journals/get':{id:7,name:'Fixture Journal',comments:{count:1}},'jnl/journals/comments':{journal:{comment_count:1},items:[{comment_text_zh:'审稿很快。',paper_status:'accepted',source_name:'评论站',source_url:'https://reviews.example.org/7'}],page:{total:1}}};
+ const minicod={minicod:async operation=>({operation,readAt:'2026-12-15T08:00:00.000Z',data:data[operation]})};
+ const mounted=await mountResource(store,task,{kind:'minicod',journal:'7'},{minicod});
+ assert.equal(mounted.context.mounts[0].role,'evidence');
+ const read=await readMount(store,task,mounted.context.mounts[0].id,{});
+ assert.match(read.evidence.text,/期刊：Fixture Journal/);
+ const context=await loadWritingContext(store,task);
+ assert.deepEqual(context.evidence.map(item=>item.locator.url||null),[null,'https://reviews.example.org/7']);
+ const notebook={...blank(),blocks:[{...blank().blocks[0],sourceIds:['c1']}],sources:[{id:'c1',title:'评论站',url:'https://reviews.example.org/7',acquiredVia:'minicod'}]};
+ assert.deepEqual(sourceEvidenceLinks(notebook,context).gaps,[]);
+ assert.equal((await searchMount(store,task,mounted.context.mounts[0].id,'审稿')).items.length,1);
+});
+
 test('unmount keeps citations and evidence snapshots',async t=>{
  const {store,task}=await fixture(t);
  const dir=await mkdtemp(join(tmpdir(),'today-cite-'));

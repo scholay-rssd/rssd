@@ -46,6 +46,9 @@ export function createCenterClient({origin,token,fetcher=fetch,timeoutMs=30000})
     submit:body=>request('/submissions',{method:'POST',body:protocol.submission(body)}),
     submission:id=>request('/submissions/'+encodeURIComponent(protocol.id(id))),
     publications:options=>request('/publications?'+query(options)),
+    // Minicod journal and paper reads; the Center keeps the key (rssd-center rssd/MINICOD.md).
+    minicodStatus:()=>request('/minicod'),
+    minicod:(operation,params={})=>request('/minicod',{method:'POST',body:{operation,params}}),
     // Workspace-scoped website retry. Owner-only POST /publications/:id/retry
     // and GET /destinations stay owner-only configuration endpoints.
     editorialRetry:(workspaceId,requestKey,body)=>request('/editorial/'+encodeURIComponent(protocol.id(workspaceId))+'/requests/'+encodeURIComponent(protocol.id(requestKey))+'/retry',{method:'POST',body})};

@@ -41,6 +41,25 @@ export function parseMountSpec(spec){
   const params=Object.fromEntries(rest.split(',').filter(Boolean).map(part=>{const i=part.indexOf('=');return i<0?[part,'true']:[part.slice(0,i),part.slice(i+1)];}));
   return {kind:'signals',query:params.query||(rest&&!rest.includes('=')?rest:undefined),platformId:params.platform,role:'lead'};
  }
+ // minicod:journal=<ISSN|id|name>[,comments=N] or minicod:paper=<DOI>, read through the Center.
+ // A bare value is a journal, or a paper when it is a DOI: minicod:0028-0836, minicod:10.1038/….
+ if(kind==='minicod'){
+  const params={};
+  for(const part of rest.split(',').map(item=>item.trim()).filter(Boolean)){
+   const i=part.indexOf('=');
+   if(i>0&&/^[a-z]+$/.test(part.slice(0,i).trim())){params[part.slice(0,i).trim()]=part.slice(i+1).trim();continue;}
+   if(params.target!==undefined)throw Error('minicod 一行只写一个期刊或一篇论文');
+   params.target=part;
+  }
+  const unknown=Object.keys(params).filter(key=>!['target','journal','paper','comments','role'].includes(key));
+  if(unknown.length)throw Error('minicod 不认识的写法：'+unknown.join('、'));
+  if(params.target!==undefined){
+   if(params.journal!==undefined||params.paper!==undefined)throw Error('minicod 一行只写一个期刊或一篇论文');
+   params[/^(?:https?:\/\/(?:dx\.)?doi\.org\/)?10\.\d{4,9}\//i.test(params.target)?'paper':'journal']=params.target;
+  }
+  if((params.journal===undefined)===(params.paper===undefined))throw Error('minicod 须写 journal=<ISSN 或刊名> 或 paper=<DOI>，二选一');
+  return {kind:'minicod',...(params.journal!==undefined?{journal:params.journal}:{paper:params.paper}),...(params.comments!==undefined?{comments:Number(params.comments)}:{}),role:params.role||'evidence'};
+ }
  if(kind==='existing'){
   const params=Object.fromEntries(rest.split(',').filter(Boolean).map(part=>{const i=part.indexOf('=');return i<0?[part,'true']:[part.slice(0,i),part.slice(i+1)];}));
   const mode=['works','calendar','history'].includes(rest)?rest:params.mode||params.collection;
