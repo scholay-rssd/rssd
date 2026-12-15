@@ -77,3 +77,25 @@ test('an SVG is drawn from its own bytes: files it points to are not read',async
   assert.deepEqual((await sharp(bytes).stats()).channels.slice(0,3).map(c=>c.min),[255,255,255],href);
  }
 });
+test('a picture over the site pixel limit is scaled down once on import, in its own format, and the record names its size',async t=>{
+ const home=await temp(t),origin='https://center.example',sharp=(await import('sharp')).default;
+ const limits={pixels:10000,scaledPixels:5000},make=format=>sharp({create:{width:200,height:100,channels:3,background:'#336699'}})[format]().toBuffer();
+ for(const [format,mime] of [['png','image/png'],['jpeg','image/jpeg'],['webp','image/webp']]){
+  const bytes=await make(format),result=await importableImage(bytes,limits),meta=await sharp(result.bytes).metadata();
+  assert.equal(m.imageManifest(result.bytes).mime,mime,format);assert.deepEqual(result.scaledFrom,{width:200,height:100},format);
+  assert.ok(meta.width*meta.height<=5000&&meta.width>=99&&meta.height>=49,format+' '+meta.width+'x'+meta.height);
+ }
+ // At or under the limit the bytes stay as they are.
+ const small=await make('png');assert.deepEqual(await importableImage(small,{pixels:20000}),{bytes:small,convertedFrom:null});
+ // A quarter-turn EXIF orientation keeps the shape the picture is shown with.
+ const turned=await sharp({create:{width:200,height:100,channels:3,background:'#993366'}}).jpeg().withMetadata({orientation:6}).toBuffer();
+ const upright=await sharp((await importableImage(turned,limits)).bytes).metadata();
+ assert.ok(upright.height>upright.width&&upright.width*upright.height<=5000,upright.width+'x'+upright.height);
+ const scaled=await importableImage(await make('png'),limits),asset=await stageMedia({directory:join(home,'media'),origin,workspaceId:'research',name:'Wide chart',...scaled});
+ assert.deepEqual(JSON.parse(await readFile(join(home,'media',p.hash([origin,'research',asset.id])+'.json'),'utf8')).scaledFrom,{width:200,height:100});
+});
+test('a picture too large to decode is refused with its size and address',async t=>{
+ const home=await temp(t),huge=Buffer.from(png);huge.writeUInt32BE(20000,16);huge.writeUInt32BE(20000,20);
+ await assert.rejects(prepareEditionMedia({edition:{locale:'en',title:'Huge',bodyMarkdown:'![Huge](https://images.example/huge.png)'},home,directory:join(home,'job'),client:{origin:'https://center.example'},workspaceId:'research',fetchBytes:async()=>huge}),
+  error=>/20000×20000/.test(error.message)&&error.message.endsWith('https://images.example/huge.png')&&error.refused===true);
+});
