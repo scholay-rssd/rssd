@@ -6,6 +6,7 @@ import m from '../contracts/rssd-media.cjs';
 import {markdownImageDetails} from './article-format.mjs';
 import {fetchPublicBytes} from '../desktop/scripts/agent/notebook-images.mjs';
 import {looksLikeCenterMediaPath,parseCenterMediaRef,registeredSourceMediaIds} from './rssd-center-media-ref.mjs';
+import {readImageSize} from '../web/engine/image-size.mjs';
 const key=(origin,workspaceId,id)=>p.hash([origin,workspaceId,id]);
 async function json(file){try{return JSON.parse(await readFile(file,'utf8'));}catch(error){if(error.code==='ENOENT')return null;throw error;}}
 async function save(file,value){await mkdir(dirname(file),{recursive:true,mode:0o700});const temp=file+'.'+randomUUID();await writeFile(temp,JSON.stringify(value),{mode:0o600});await rename(temp,file);}
@@ -17,8 +18,32 @@ async function orderMaterialMediaIds(directory){const receipt=directory?await js
 // The media record names the original format. Bytes the contract refuses that are none of these, an HTML page
 // among them, are refused as before. The Center's own check is unchanged.
 const CONVERTED={svg:'png',gif:'png',heif:'webp',tiff:'webp'},PIXELS=64000000;
-export async function importableImage(bytes){
- try{m.imageManifest(bytes);return {bytes,convertedFrom:null};}catch(refused){
+// The site build and the publication image step read a picture of at most PIXELS pixels
+// (web/engine/display-images.mjs, scripts/publication-images.mjs). A PNG, JPEG or WebP can be far larger and still
+// be under the byte limit: a 4 MB line drawing of 11225x16384 px was accepted by the Center and then refused by the
+// site build. Such a picture is scaled down here, once, to SCALED_PIXELS in its own format, still well beyond what a
+// page shows, and the media record names the original size. One beyond sharp's own decoding limit is refused.
+const SCALED_PIXELS=4096*4096,DECODE_PIXELS=0x3fff*0x3fff;
+const ENCODE={'image/png':image=>image.png({compressionLevel:9}),'image/jpeg':image=>image.jpeg({quality:90,mozjpeg:true}),'image/webp':image=>image.webp({quality:90})};
+async function scaledDown(bytes,mime,size,target){
+ const sharp=(await import('sharp')).default;
+ let scaled;
+ try{
+  const source=sharp(bytes,{limitInputPixels:DECODE_PIXELS}),meta=await source.metadata();
+  // An EXIF rotation by a quarter turn swaps the sides the picture is shown with.
+  const turned=(meta.orientation||1)>=5,factor=Math.sqrt(target/(size.width*size.height));
+  const width=Math.max(1,Math.floor((turned?size.height:size.width)*factor)),height=Math.max(1,Math.floor((turned?size.width:size.height)*factor));
+  scaled=await ENCODE[mime](source.rotate().resize({width,height,fit:'inside'})).toBuffer();
+ }catch(error){
+  if(error?.code==='ERR_MODULE_NOT_FOUND')throw error;
+  throw Error('图片有 '+size.width+'×'+size.height+' 像素，超过站点能处理的 '+PIXELS+' 像素，且无法缩小');
+ }
+ m.imageManifest(scaled);
+ return {bytes:scaled,convertedFrom:null,scaledFrom:size};
+}
+export async function importableImage(bytes,{pixels=PIXELS,scaledPixels=SCALED_PIXELS}={}){
+ let manifest;
+ try{manifest=m.imageManifest(bytes);}catch(refused){
   if(!Buffer.isBuffer(bytes)||bytes.length>m.MAX_BYTES)throw refused;
   const sharp=(await import('sharp')).default;
   let meta;try{meta=await sharp(bytes,{limitInputPixels:PIXELS}).metadata();}catch{throw refused;}
@@ -35,13 +60,16 @@ export async function importableImage(bytes){
   m.imageManifest(converted);
   return {bytes:converted,convertedFrom:meta.format};
  }
+ const size=readImageSize(bytes);
+ if(!size||size.width*size.height<=pixels)return {bytes,convertedFrom:null};
+ return scaledDown(bytes,manifest.mime,size,Math.min(scaledPixels,pixels));
 }
-export async function stageMedia({directory,origin,workspaceId,bytes,name='image',convertedFrom=null}){
+export async function stageMedia({directory,origin,workspaceId,bytes,name='image',convertedFrom=null,scaledFrom=null}){
  const manifest=m.imageManifest(bytes),id=m.mediaId(workspaceId,manifest.sha256),stem=key(origin,workspaceId,id);await mkdir(directory,{recursive:true,mode:0o700});
  const file=join(directory,stem+'.image'),temporary=file+'.'+randomUUID(),handle=await open(temporary,'wx',0o600);
  try{await handle.writeFile(bytes);await handle.sync();}finally{await handle.close();}
  try{await rename(temporary,file);}finally{await rm(temporary,{force:true});}
- const record={version:1,id,origin,workspaceId,name:String(name).slice(0,300),manifest,...(convertedFrom?{convertedFrom}:{})};await save(join(directory,stem+'.json'),record);
+ const record={version:1,id,origin,workspaceId,name:String(name).slice(0,300),manifest,...(convertedFrom?{convertedFrom}:{}),...(scaledFrom?{scaledFrom:{width:scaledFrom.width,height:scaledFrom.height}}:{})};await save(join(directory,stem+'.json'),record);
  return {...record,url:origin+'/api/rssd/v1/media/'+id+'/raw'};
 }
 // A public picture fetched and made importable. A failure names the address, so the picture can be found, and is
@@ -71,8 +99,8 @@ export async function checkNotebookPictures({notebook,home,directory,origin,work
   if(!src||!/^https?:\/\//i.test(src)||mapping[src]||parseCenterMediaRef(src,{origin})||looksLikeCenterMediaPath(src))continue;
   signal?.throwIfAborted();
   try{
-   const {bytes,convertedFrom}=await publicImage(src,fetchBytes);
-   mapping[src]=await stageMedia({directory:join(home,'media'),origin,workspaceId,bytes,name:block.alt||'article-image',convertedFrom});
+   const {bytes,convertedFrom,scaledFrom}=await publicImage(src,fetchBytes);
+   mapping[src]=await stageMedia({directory:join(home,'media'),origin,workspaceId,bytes,name:block.alt||'article-image',convertedFrom,scaledFrom});
    await save(mappingFile,mapping);
   }catch(error){
    if(!error?.refused)continue;
@@ -105,7 +133,7 @@ export async function prepareEditionMedia({edition,home,directory,client,workspa
   if(asset&&(asset.origin!==client.origin||asset.workspaceId!==workspaceId))throw Error('Cached image belongs to a different center or workspace');
   if(!asset){
    if(process.env.RSSD_ISOLATED_ACCEPTANCE==='1')throw Error('Isolated acceptance refuses public image fetch');
-   const {bytes,convertedFrom}=await publicImage(image.src,fetchBytes);asset=await stageMedia({directory:join(home,'media'),origin:client.origin,workspaceId,bytes,name:image.alt||'article-image',convertedFrom});mapping[image.src]=asset;await save(mappingFile,mapping);
+   const {bytes,convertedFrom,scaledFrom}=await publicImage(image.src,fetchBytes);asset=await stageMedia({directory:join(home,'media'),origin:client.origin,workspaceId,bytes,name:image.alt||'article-image',convertedFrom,scaledFrom});mapping[image.src]=asset;await save(mappingFile,mapping);
   }
   media.set(asset.id,{id:asset.id,alt:image.alt||''});bodyMarkdown=addressForms(image.src).reduce((text,form)=>text.replaceAll(form,asset.url),bodyMarkdown);
  }
@@ -125,7 +153,7 @@ export async function prepareEditionMedia({edition,home,directory,client,workspa
     if(looksLikeCenterMediaPath(url))throw Object.assign(Error('Center media URL is not on the trusted origin or is an illegal path'),{code:'media_ref_invalid'});
     p.publicUrl(url);let asset=mapping[url];
     if(asset&&(asset.origin!==client.origin||asset.workspaceId!==workspaceId))throw Error('Cached image belongs to a different center or workspace');
-    if(!asset){const {bytes,convertedFrom}=await publicImage(url,fetchBytes);asset=await stageMedia({directory:join(home,'media'),origin:client.origin,workspaceId,bytes,name:'platform-image',convertedFrom});mapping[url]=asset;await save(mappingFile,mapping);}
+    if(!asset){const {bytes,convertedFrom,scaledFrom}=await publicImage(url,fetchBytes);asset=await stageMedia({directory:join(home,'media'),origin:client.origin,workspaceId,bytes,name:'platform-image',convertedFrom,scaledFrom});mapping[url]=asset;await save(mappingFile,mapping);}
     ids.add(asset.id);if(!media.has(asset.id))media.set(asset.id,{id:asset.id,alt:'Platform image'});
    }
    content.mediaIds=p.array([...ids],'platform media',20);delete content.mediaUrls;
