@@ -6,7 +6,7 @@
 //   node scripts/rssd-site-services-mock.mjs [--port 8791] [--origin http://localhost:5173]
 //        [--client ime=xsime://sign-in]
 //        [--daily 3] [--daily-signed-in 30] [--per-minute 10] [--delay 40] [--models fast,deep] [--own-key]
-//        [--no-registration] [--email-codes]
+//        [--no-registration] [--email-codes] [--account-pages]
 //
 // Point the application's dev server at it (proxy /api to this port), or give --origin so a page
 // served from another port may call it directly.
@@ -15,10 +15,25 @@
 // POST /mock/reset-code {"email": …}, which only the mock has. With --email-codes the site mails
 // six-digit codes for registering and resetting a password; the mock prints each code instead of
 // mailing it, and GET /mock/email-code?email=…&purpose=… returns the latest one.
+// --account-pages also serves the engine's account pages at /account/ and /account/authorize/, so a
+// client application can be taken through a whole sign-in in a browser without a site.
 import {createServer} from 'node:http';
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
+import {mkdtemp,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
+// The account pages a site's server serves, as web/engine/account-page.mjs writes them.
+const PAGES={'/account/':['account/index.html','text/html; charset=utf-8'],'/account/authorize/':['account/authorize/index.html','text/html; charset=utf-8'],
+ '/account/style.css':['account/style.css','text/css; charset=utf-8'],'/account/app.js':['account/app.js','text/javascript; charset=utf-8']};
+// Builds those pages into a temporary folder and returns it, for the `pages` option.
+export async function buildAccountPages({name='Mock site',origin='http://127.0.0.1',accent}={}){
+ const {attachAccount}=await import('../web/engine/account-page.mjs');
+ const target=await mkdtemp(join(tmpdir(),'rssd-account-pages-'));
+ await attachAccount({target,site:{name,origin,accent,services:{account:{enabled:true,pool:'mock'}}},manifest:{hashes:{}}});
+ return target;
+}
 const COOKIE='rssd-visitor-mock',ACCOUNT_COOKIE='rssd-account-mock',MINUTE=60000;
 // The codes the Center's relay returns, with the status each carries.
 export const ERRORS={
@@ -38,7 +53,7 @@ class Refusal extends Error{constructor(code){super(ERRORS[code][1]);this.code=c
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const text=content=>typeof content==='string'?content:Array.isArray(content)?content.map(part=>typeof part?.text==='string'?part.text:'').join(''):'';
 
-export function createMockServer({origin=null,daily=3,dailySignedIn=30,registration=true,emailCodes=false,clients=[],accessSeconds=3600,perMinute=10,delay=40,models=['mock-model'],ownKey=false,maxBodyBytes=1048576,now=Date.now}={}){
+export function createMockServer({origin=null,daily=3,dailySignedIn=30,registration=true,emailCodes=false,clients=[],accessSeconds=3600,perMinute=10,delay=40,models=['mock-model'],ownKey=false,maxBodyBytes=1048576,pages=null,now=Date.now}={}){
  const secret=randomBytes(32),sign=value=>createHmac('sha256',secret).update(value).digest('hex');
  const used=new Map(),recent=new Map(),accounts=new Map(),sessions=new Map(),codes=new Map(),failures=new Map(),mailed=new Map();
  // A client's sign-ins: codes waiting to be traded, and the tokens it holds.
@@ -133,8 +148,9 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   if(request.method==='GET'&&route==='me'){const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');return json(request,response,200,{account:{email:found.email},client:{id:found.clientId}});}
   if(request.method!=='POST')return false;
   // The client's own calls: no cookie and no page.
-  const issue=(email,clientId)=>{
-   const item={email,clientId,access:'rssd_at_'+randomBytes(32).toString('base64url'),refresh:'rssd_rt_'+randomBytes(32).toString('base64url'),accessExpires:now()+accessSeconds*1000};
+  // `spent` holds the refresh tokens this sign-in has used up, through every refresh.
+  const issue=(email,clientId,spent=[])=>{
+   const item={email,clientId,spent,access:'rssd_at_'+randomBytes(32).toString('base64url'),refresh:'rssd_rt_'+randomBytes(32).toString('base64url'),accessExpires:now()+accessSeconds*1000};
    held.add(item);return {tokenType:'Bearer',accessToken:item.access,expiresIn:accessSeconds,refreshToken:item.refresh,account:{email}};
   };
   if(route==='token'){
@@ -149,9 +165,13 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    if(body?.grantType==='refresh_token'){
     fields(raw,['grantType','refreshToken','clientId']);
     const item=[...held].find(found=>equal(found.refresh,body.refreshToken)&&found.clientId===body.clientId&&accounts.has(found.email));
-    // A refresh token is used once. The real service also ends the sign-in when a replaced one is shown again.
-    if(!item)throw new Refusal('account_grant_invalid');
-    held.delete(item);return json(request,response,201,issue(item.email,item.clientId));
+    // A refresh token is used once. One that was replaced and is shown again was copied or replayed,
+    // so the sign-in it belonged to ends, as at the Center.
+    if(!item){
+     for(const found of held)if(typeof body.refreshToken==='string'&&found.spent.some(old=>equal(old,body.refreshToken)))held.delete(found);
+     throw new Refusal('account_grant_invalid');
+    }
+    held.delete(item);return json(request,response,201,issue(item.email,item.clientId,[...item.spent,item.refresh]));
    }
    throw new Refusal('account_invalid_request');
   }
@@ -243,8 +263,14 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   const path=new URL(request.url,'http://localhost').pathname;
   try{
    if(request.method==='OPTIONS'&&origin){response.writeHead(204,{...cors(request),'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-RSSD-CSRF, Authorization','Access-Control-Max-Age':'600'});return response.end();}
+   if(pages&&request.method==='GET'&&PAGES[path]){
+    const [file,type]=PAGES[path];
+    response.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'"});
+    return response.end(await readFile(join(pages,file)));
+   }
    if(request.method==='GET'&&path==='/api/ai/session')return session(request,response);
-   if(request.method==='POST'&&path==='/api/ai/chat'){
+   // /api/ai/v1/chat/completions is the same route under the address an OpenAI-style client asks for.
+   if(request.method==='POST'&&(path==='/api/ai/chat'||path==='/api/ai/v1/chat/completions')){
     const chunks=[];let size=0;
     for await(const part of request){size+=part.length;if(size<=4*1024*1024)chunks.push(part);}
     if(size>4*1024*1024)throw new Refusal('ai_request_too_large');
@@ -277,6 +303,7 @@ function options(argv){
   else if(name==='--daily-signed-in')result.dailySignedIn=Number(value());
   else if(name==='--no-registration')result.registration=false;
   else if(name==='--email-codes')result.emailCodes=true;
+  else if(name==='--account-pages')result.accountPages=true;
   else if(name==='--client'){
    // --client id=redirect-uri[,redirect-uri]  (repeatable)
    const [id,uris]=value().split(/=(.*)/s);if(!/^[a-z][a-z0-9-]{1,48}$/.test(id||'')||!uris)throw Error('--client needs id=redirect-uri');
@@ -294,7 +321,8 @@ function options(argv){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  let parsed;try{parsed=options(process.argv.slice(2));}catch(error){console.error(error.message);process.exit(2);}
- const {port=8791,...rest}=parsed;
+ const {port=8791,accountPages,...rest}=parsed;
+ if(accountPages)rest.pages=await buildAccountPages({origin:'http://127.0.0.1:'+port});
  // Loopback only: this is a development aid, not a service.
- createMockServer(rest).listen(port,'127.0.0.1',()=>console.log(`Site services mock: http://127.0.0.1:${port}/api/ai/* and /api/account/*`));
+ createMockServer(rest).listen(port,'127.0.0.1',()=>console.log(`Site services mock: http://127.0.0.1:${port}/api/ai/* and /api/account/*`+(rest.pages?`, pages at /account/`:'')));
 }
