@@ -7,7 +7,7 @@ export const verificationFiles={
   'BingSiteAuth.xml':'<?xml version="1.0"?>\n<users>\n  <user>DAB1B0176A07FA26EC22A6B9259326F9</user>\n</users>\n'
 };
 
-const privateRoute = /^\/(?:[a-z]{2}\/)?(?:guestbook|manage|admin|api|export|downloads)(?:\/|$)/i;
+const privateRoute = /^\/(?:[a-z]{2}\/)?(?:guestbook|account|manage|admin|api|export|downloads)(?:\/|$)/i;
 
 // This function is embedded in public HTML. Only its arguments and browser
 // globals are available at runtime. Check the actual origin even for a copy
