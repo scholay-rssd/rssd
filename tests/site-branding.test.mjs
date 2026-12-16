@@ -7,14 +7,14 @@ import {profiles} from '../scripts/site-config.mjs';
 import {buildSiteRelease} from '../web/engine/render-site.mjs';
 import {siteBranding} from '../sites/branding/assets.mjs';
 import manifest from '../sites/branding/manifest.json' with {type:'json'};
-// Sites that carry the Scholay mark until they have their own artwork.
-const SCHOLAY_MARK=new Set(['scholay-help','scholay-journal','scholay-mba','mbti','scholay-univ','scholay-med']);
+// Help keeps the Scholay mark in its header; its favicons are its own.
+const SCHOLAY_MARK=new Set(['scholay-help']);
 
-test('approved nine-site branding reaches headers and multi-size favicons without changing academic branding',async t=>{
+test('approved site branding reaches headers and multi-size favicons without changing academic branding',async t=>{
  const root=await mkdtemp(join(tmpdir(),'site-branding-'));t.after(()=>rm(root,{recursive:true,force:true}));
  assert.equal(manifest['scholay-today'].file,'academic.png');assert.equal(manifest['scholay-today'].version,undefined);
  for(const profile of profiles.filter(s=>!s.legacy&&!SCHOLAY_MARK.has(s.id))){
-  const site={...profile,themeId:'journal'},brand=siteBranding(site.id);assert(brand?.logo.includes('?v=bw-v8-20261017'));
+  const site={...profile,themeId:'journal'},brand=siteBranding(site.id);assert(brand?.logo.includes('?v='+encodeURIComponent(manifest[site.id].version)));
   for(const file of Object.values(brand.files))assert((await readFile(join('sites/branding',file))).length>0);
   // Custom homepages are validated with their separately built static artifacts.
   if(['personal','piggytuck'].includes(site.id))continue;
