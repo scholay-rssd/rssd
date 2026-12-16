@@ -26,7 +26,7 @@ async function open(){
  if(!response.ok){const error=await failure(response);return response.status===404||error.code==='service_unavailable'?'off':'error';}
  const data=await response.json().catch(()=>null);
  if(typeof data?.csrf!=='string'||!data.csrf)return 'off';
- csrf=data.csrf;account={signedIn:Boolean(data.signedIn),email:data.account?.email||null,registration:Boolean(data.registration)};return 'ready';
+ csrf=data.csrf;account={signedIn:Boolean(data.signedIn),email:data.account?.email||null,registration:Boolean(data.registration),emailCodes:Boolean(data.emailCodes)};return 'ready';
 }
 const send=(route,body)=>fetch(BASE+route,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'application/json','x-rssd-csrf':csrf},body:JSON.stringify(body||{})});
 async function call(route,body){
@@ -49,6 +49,22 @@ async function post(route,body){
  const data=await call(route,body);
  account={...account,signedIn:Boolean(data.signedIn),email:data.account?.email||null};
 }
+// The mailed-code field: the code and a button that mails one to the address in the same form. The Center
+// allows one mail a minute per address, so the button waits that long before it may be used again.
+function emailCode(purpose){
+ const status=el('span',{class:'sent'}),button=el('button',{type:'button',class:'plain',text:'发送验证码',onclick:async()=>{
+  const email=button.closest('form')?.elements.email;
+  if(!email?.reportValidity())return;
+  button.disabled=true;status.replaceChildren();
+  try{
+   await call('email-code',{email:email.value.trim(),purpose});
+   status.textContent='验证码已寄出，15 分钟内有效。';
+   let left=60;const tick=setInterval(()=>{left-=1;button.textContent=left>0?`${left} 秒后可重发`:'重新发送';if(left<=0){clearInterval(tick);button.disabled=false;}},1000);
+   button.textContent=`${left} 秒后可重发`;
+  }catch(error){status.replaceChildren(note(error.message,'error'));button.disabled=false;}
+ }});
+ return el('label',{text:'邮箱验证码'},el('span',{class:'code'},el('input',{required:true,type:'text',name:'code',inputmode:'numeric',autocomplete:'one-time-code',pattern:'[0-9]{6}',maxlength:'6',spellcheck:'false'}),button),status);
+}
 
 // One form at a time. `run` does the work; a failure shows under the fields and the form can be sent again.
 function form({fields,action,run,extra}){
@@ -58,7 +74,7 @@ function form({fields,action,run,extra}){
   button.disabled=true;button.textContent='请稍候…';status.replaceChildren();
   try{await run(Object.fromEntries(new FormData(node)));}
   catch(error){status.replaceChildren(note(error.message,'error'));button.disabled=false;button.textContent=action;}
- }},...fields.map(([label,attributes])=>el('label',{text:label},el('input',{required:true,...attributes}))),status,el('div',{class:'actions'},button,...(extra||[])));
+ }},...fields.map(field=>Array.isArray(field)?el('label',{text:field[0]},el('input',{required:true,...field[1]})):field),status,el('div',{class:'actions'},button,...(extra||[])));
  return node;
 }
 const EMAIL=['邮箱',{type:'email',name:'email',autocomplete:'email',maxlength:'254'}];
@@ -72,12 +88,18 @@ function signedOut(){
   const link=(text,next)=>el('button',{type:'button',class:'link',text,onclick:()=>draw(next)});
   const chosen={
    signIn:{title:'登录',action:'登录',fields:[EMAIL,['密码',{type:'password',name:'password',autocomplete:'current-password',maxlength:'200'}]],run:v=>post('sign-in',v).then(()=>render())},
-   register:{title:'注册',action:'注册并登录',hint:'邮箱只用来登录，本站不会给它发信，也不验证它。请记好密码。',fields:[EMAIL,newPassword('密码（至少 8 个字符）')],run:v=>post('register',v).then(()=>render())},
+   register:account.emailCodes
+    ?{title:'注册',action:'注册并登录',hint:'先给邮箱寄一个六位验证码，填好后再设密码。',fields:[EMAIL,emailCode('register'),newPassword('密码（至少 8 个字符）')],
+      run:v=>post('register',{email:v.email,code:v.code.trim(),password:v.password}).then(()=>render())}
+    :{title:'注册',action:'注册并登录',hint:'邮箱只用来登录，本站不会给它发信，也不验证它。请记好密码。',fields:[EMAIL,newPassword('密码（至少 8 个字符）')],run:v=>post('register',v).then(()=>render())},
+   // With mailed codes, a forgotten password is reset by mail; the owner's reset code still works.
+   mail:{title:'找回密码',action:'设新密码',hint:'给注册时的邮箱寄一个六位验证码，用它设新密码。',fields:[EMAIL,emailCode('reset'),newPassword('新密码（至少 8 个字符）')],
+    run:v=>post('password/reset',{email:v.email,code:v.code.trim(),password:v.password}).then(()=>draw('signIn','新密码已设好，请用它登录。'))},
    reset:{title:'用重置码设新密码',action:'设新密码',hint:'忘记密码时，请联系站长取得重置码。重置码 24 小时内有效，只能用一次。',fields:[['重置码',{type:'text',name:'code',autocomplete:'off',spellcheck:'false',maxlength:'200'}],newPassword('新密码（至少 8 个字符）')],
     run:v=>post('password/reset',{code:v.code.trim(),password:v.password}).then(()=>draw('signIn','新密码已设好，请用它登录。'))}
   }[mode];
   box.replaceChildren(card(el('h2',{text:chosen.title}),chosen.hint&&note(chosen.hint),message&&note(message,'notice'),form(chosen),
-   el('p',{class:'links'},mode!=='signIn'&&link('已有账号，去登录','signIn'),mode==='signIn'&&account.registration&&link('还没有账号，去注册','register'),mode==='signIn'&&link('忘记密码','reset'))));
+   el('p',{class:'links'},mode!=='signIn'&&link('已有账号，去登录','signIn'),mode==='signIn'&&account.registration&&link('还没有账号，去注册','register'),mode==='signIn'&&link('忘记密码',account.emailCodes?'mail':'reset'),mode==='mail'&&link('用站长给的重置码','reset'))));
  };
  draw('signIn');return box;
 }

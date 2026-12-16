@@ -117,6 +117,16 @@ test('the account page shows the state the site reports',async()=>{
  await page.button('还没有账号，去注册').listeners.click();
  assert.ok(page.button('注册并登录'));assert.match(page.view.textContent,/不会给它发信/);
 
+ // With mailed codes the register form asks for one, and a forgotten password is reset by mail; the owner's
+ // reset code is still one link away.
+ page=await run({path:'/account/',answers:{'/api/account/session':[200,{csrf:'c1',signedIn:false,registration:true,emailCodes:true}]}});
+ await page.button('还没有账号，去注册').listeners.click();
+ assert.ok(page.button('发送验证码'));assert.match(page.view.textContent,/邮箱验证码/);assert.doesNotMatch(page.view.textContent,/不会给它发信/);
+ await page.button('已有账号，去登录').listeners.click();await page.button('忘记密码').listeners.click();
+ assert.match(page.view.textContent,/找回密码/);assert.ok(page.button('发送验证码'));assert.ok(page.button('用站长给的重置码'));
+ await page.button('用站长给的重置码').listeners.click();
+ assert.match(page.view.textContent,/用重置码设新密码/);assert.equal(page.button('发送验证码'),null);
+
  page=await run({path:'/account/',answers:{}});
  assert.match(page.view.textContent,/本站尚未开放登录/);
  page=await run({path:'/account/',answers:{'/api/account/session':[503,{error:{code:'upstream_unavailable',message:'x'}}]}});

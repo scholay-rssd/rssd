@@ -420,7 +420,7 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
 
 | 文件 | 地址 | 内容 |
 | --- | --- | --- |
-| `account/index.html` | `/account/` | 登录、注册、用重置码设新密码；登录后显示邮箱、今天的 AI 次数、退出和改密码 |
+| `account/index.html` | `/account/` | 登录、注册、找回密码（邮箱验证码或站长给的重置码）；登录后显示邮箱、今天的 AI 次数、退出和改密码 |
 | `account/authorize/index.html` | `/account/authorize/` | 客户端应用请求登录时的确认页 |
 | `account/style.css`、`account/app.js` | 同名 | 两页共用 |
 
@@ -432,9 +432,12 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
 - **站点服务器要先放行这四个文件**，再在站点配置里打开通行证：发布后的线上校验会逐个读取发布清单里的文件，
   读不到就判发布失败。同一个片段里还要有 `/api/account/*` 的转发。`scripts/configure-site-router.py`
   现在不会生成这些，和 AI 的转发一样是手工片段。
+- 站点开着邮箱验证码（`session` 应答 `emailCodes: true`）时，注册要先寄验证码再填；"忘记密码"改成用邮箱验证码设新密码，
+  站长给的重置码仍可从那里进入。没开时和以前一样：注册不验证邮箱，忘记密码只能用重置码。
+  发送按钮寄出后等 60 秒才能再用（Center 对同一邮箱一分钟只寄一次）。
 - 只有简体中文。站点的英文版没有对应的账号页。
 
-本地可以直接看这两页：假服务加 `--account-pages`，就在 `/account/` 和 `/account/authorize/` 提供它们，
+本地可以直接看这两页：假服务加 `--account-pages`，就在 `/account/` 和 `/account/authorize/` 提供它们（再加 `--email-codes` 看验证码的流程），
 配上 `--client` 可以在浏览器里把客户端登录从头走到尾。
 
 还没做：输入法自己的联网部分（在它的仓库里）、命理 iOS 应用的接入。
