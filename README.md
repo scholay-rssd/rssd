@@ -95,12 +95,12 @@ RSSD 把个人写作设备、内容中心与独立站点接在一起，适合持
 <td width="50%"><a href="https://xsiching.com/"><img src="docs/images/readme/sites/xsiching.webp" alt="犀术国学首页"><br><strong>犀术国学</strong></a><br>经典阅读、古籍工具与课程资料</td>
 </tr>
 <tr>
-<td width="50%"><a href="https://pet.piggytuck.com/"><img src="docs/images/readme/sites/pets.webp" alt="小猪萌宠首页"><br><strong>小猪萌宠</strong></a><br>物种百科、照护资料与宠物资讯</td>
+<td width="50%"><a href="https://pet.piggytuck.com/"><img src="docs/images/readme/sites/pets.webp" alt="小朱萌宠首页"><br><strong>小朱萌宠</strong></a><br>物种百科、照护资料与宠物资讯</td>
 <td width="50%"><a href="https://xsime.com/"><img src="docs/images/readme/sites/xsime.webp" alt="犀术 IME 首页"><br><strong>犀术 IME</strong></a><br>产品介绍、使用文档与开发记录</td>
 </tr>
 <tr>
-<td width="50%"><a href="https://www.piggytuck.com/"><img src="docs/images/readme/sites/piggytuck.webp" alt="小猪盖被首页"><br><strong>小猪盖被</strong></a><br>设计作品、表情图库与创作手记</td>
-<td width="50%"><a href="https://pm.scholay.com/"><img src="docs/images/readme/sites/personal.webp" alt="学术海首页"><br><strong>学术海</strong></a><br>个人主页、产品项目与阅读手记</td>
+<td width="50%"><a href="https://www.piggytuck.com/"><img src="docs/images/readme/sites/piggytuck.webp" alt="小朱盖被首页"><br><strong>小朱盖被</strong></a><br>设计作品、表情图库与创作手记</td>
+<td width="50%"><a href="https://pm.scholay.com/"><img src="docs/images/readme/sites/personal.webp" alt="学术之海首页"><br><strong>学术之海</strong></a><br>个人主页、产品项目与阅读手记</td>
 </tr>
 </table>
 

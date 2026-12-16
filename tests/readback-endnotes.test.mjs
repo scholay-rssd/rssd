@@ -10,8 +10,8 @@ import {createDraft} from '../scripts/editorial-workspace.mjs';
 import {profiles,publicationDirectory} from '../scripts/site-config.mjs';
 import {buildSiteRelease} from '../web/engine/render-site.mjs';
 
-const site={name:'小猪萌宠',origin:'https://pet.piggytuck.com'};
-const markdown='# 标题\n\n导语。\n\n## 刊刻缘起、经数与碑式\n\n本节说明刊刻背景。\n\n## 参考文献\n\n1. [AKC](https://www.akc.org/)\n\n### 品牌与发布说明\n\n1. [小猪萌宠](https://pet.piggytuck.com)\n';
+const site={name:'小朱萌宠',origin:'https://pet.piggytuck.com'};
+const markdown='# 标题\n\n导语。\n\n## 刊刻缘起、经数与碑式\n\n本节说明刊刻背景。\n\n## 参考文献\n\n1. [AKC](https://www.akc.org/)\n\n### 品牌与发布说明\n\n1. [小朱萌宠](https://pet.piggytuck.com)\n';
 const text=markdown.replace(/^# [^\n]+\n+/,'');
 
 test('readback accepts the single-body layout (academic theme)',()=>{
@@ -42,7 +42,7 @@ test('readback accepts journal heading anchors and still rejects a different ver
 });
 
 test('readback handles legacy site signatures and articles without brand notes',()=>{
- for(const source of ['# 标题\n\n导语。', '# 标题\n\n导语。\n\n[小猪萌宠](https://pet.piggytuck.com)']){
+ for(const source of ['# 标题\n\n导语。', '# 标题\n\n导语。\n\n[小朱萌宠](https://pet.piggytuck.com)']){
   const body=source.replace(/^# [^\n]+\n+/,'');
   assert.equal(articleBodyOnPage('<div class="article-body">'+renderArticle(body,{site})+'</div>',source,site),true);
   const parts=renderArticleParts(body,{site});

@@ -11,7 +11,7 @@ test('shared defaults contain the two requested brands and registered canonical 
  assert.equal(brands.filter(b=>b.id.startsWith('site:')).length,16);
  assert.match(brands.find(b=>b.name==='恩特学术').description,/enterscholar\.com/);
  assert.match(brands.find(b=>b.name==='学术之门').description,/enter\.scholay\.com/);
- assert.match(brands.find(b=>b.name==='小猪盖被').description,/https:\/\/www\.piggytuck\.com/);
+ assert.match(brands.find(b=>b.name==='小朱盖被').description,/https:\/\/www\.piggytuck\.com/);
  assert.deepEqual(await brandLibrary({data}),brands);
 });
 test('legacy import preserves IDs, versions and exact endnotes without changing the original DB',async t=>{
