@@ -20,6 +20,7 @@ button.link{border:0;background:none;color:var(--accent);padding:0;font-size:13p
 .sent{display:block;font-weight:400;color:var(--muted);font-size:13px}.sent:empty{display:none}.sent .error{margin:4px 0 0}
 .me{display:flex;align-items:center;justify-content:space-between;gap:16px}.me b{overflow-wrap:anywhere}.me small{display:block;color:var(--muted)}
 .error{color:light-dark(#9a342c,#ffa99d);font-size:13px;margin:12px 0 0}.notice{color:var(--accent);font-size:13px;margin:12px 0 0}
+.warning{color:light-dark(#9a342c,#ffa99d);font-size:13px;margin:0 0 4px}button.danger{border-color:light-dark(#9a342c,#ffa99d);color:light-dark(#9a342c,#ffa99d)}button.danger:not(.plain){background:light-dark(#9a342c,#ffa99d);color:var(--paper)}
 /* The page sets a site's daytime accent as an inline custom property. */
 @media(prefers-color-scheme:dark){:root{--accent:#b3d3b5!important}}
 @media(max-width:560px){main{padding:24px 20px}}

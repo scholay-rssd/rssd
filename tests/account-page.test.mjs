@@ -110,6 +110,14 @@ test('the account page shows the state the site reports',async()=>{
  let page=await run({path:'/account/',search:request,answers:{'/api/account/session':signedIn,'/api/ai/session':[200,{signedIn:true,limit:300,remaining:298}]}});
  assert.match(page.view.textContent,/reader@example\.test/);assert.match(page.view.textContent,/今天可用 AI 300 次，还剩 298 次/);assert.ok(page.button('退出'));assert.ok(page.button('更改密码'));
  assert.equal(page.calls.some(call=>call.url.includes('authorize')),false);
+ // Deleting the account says first that it goes for good, for every site and application of the pool, and asks for the password.
+ await page.button('注销账号').listeners.click();
+ assert.match(page.view.textContent,/立即永久删除，不能恢复/);assert.match(page.view.textContent,/所有共用这个账号的网站和应用/);
+ assert.ok(page.button('永久注销账号'));assert.match(page.view.textContent,/输入密码确认/);
+ await page.button('取消').listeners.click();await page.settle();assert.equal(page.button('永久注销账号'),null);assert.ok(page.button('注销账号'));
+ // A page asking a client's sign-in has nothing to delete.
+ const asking=await run({path:'/account/authorize/',search:request,answers:{'/api/account/session':signedIn,'/api/account/authorize/check':[201,{client:{id:'ime',name:'犀术输入法'},signedIn:true}]}});
+ assert.equal(asking.button('注销账号'),null);
 
  page=await run({path:'/account/',answers:{'/api/account/session':[200,{csrf:'c1',signedIn:false,registration:true}]}});
  assert.ok(page.button('登录'));assert.ok(page.button('还没有账号，去注册'));assert.ok(page.button('忘记密码'));
