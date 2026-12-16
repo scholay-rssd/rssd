@@ -134,6 +134,9 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   return body;
  };
  const setPassword=(email,secret)=>{const salt=randomBytes(16).toString('hex');accounts.set(email,{salt,hash:digest(salt,secret)});for(const [token,owner] of sessions)if(owner===email)sessions.delete(token);for(const item of held)if(item.email===email)held.delete(item);for(const [code,grant] of grants)if(grant.email===email)grants.delete(code);};
+ // Deleting an account, as at the Center: the account, its sessions, client tokens, codes and mailed codes.
+ const forget=email=>{accounts.delete(email);for(const [token,owner] of sessions)if(owner===email)sessions.delete(token);for(const item of held)if(item.email===email)held.delete(item);
+  for(const [code,grant] of grants)if(grant.email===email)grants.delete(code);for(const [code,owner] of codes)if(owner===email)codes.delete(code);for(const key of mailed.keys())if(key.endsWith(':'+email))mailed.delete(key);};
  const matches=(email,secret)=>{const account=accounts.get(email);return Boolean(account)&&typeof secret==='string'&&equal(account.hash,digest(account.salt,secret));};
  const signedInAs=email=>{const token='rssd_acct_'+randomBytes(32).toString('base64url');sessions.set(token,email);return {'Set-Cookie':`${ACCOUNT_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=5184000`};};
  const signedOut={'Set-Cookie':`${ACCOUNT_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`};
@@ -176,7 +179,13 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    throw new Refusal('account_invalid_request');
   }
   if(route==='token/revoke'){const body=fields(raw,['refreshToken']);for(const item of held)if(equal(item.refresh,body.refreshToken))held.delete(item);return json(request,response,201,{signedIn:false});}
-  if(!visitor||!equal(request.headers['x-rssd-csrf'],sign('csrf:'+visitor))||origin&&request.headers.origin&&request.headers.origin!==origin)throw new Refusal('account_session_required');
+  // Deleting an account from a client: its access token names the account, no page and no cookie.
+ if(route==='delete'&&/^Bearer /i.test(request.headers.authorization||'')){
+  const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');
+  const body=fields(raw,['password']);if(!matches(found.email,body.password))throw new Refusal('account_wrong_password');
+  forget(found.email);return json(request,response,201,{deleted:true,signedIn:false,account:null});
+ }
+ if(!visitor||!equal(request.headers['x-rssd-csrf'],sign('csrf:'+visitor))||origin&&request.headers.origin&&request.headers.origin!==origin)throw new Refusal('account_session_required');
   if(route==='authorize/check'||route==='authorize'){
    const body=fields(raw,['clientId','redirectUri','codeChallenge','codeChallengeMethod','state']),client=clients.find(item=>item.id===body.clientId);
    if(!client||!client.redirectUris.includes(body.redirectUri))throw new Refusal('account_client_unknown');
@@ -231,7 +240,12 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    setPassword(email,secret);
    return json(request,response,201,{signedIn:true,account:{email}},signedInAs(email));
   }
-  if(route==='password/reset'&&raw&&/"email"/.test(raw.toString('utf8'))){
+  if(route==='delete'){
+  const email=accountOf(request);if(!email)throw new Refusal('account_sign_in_required');
+  const body=fields(raw,['password']);if(!matches(email,body.password))throw new Refusal('account_wrong_password');
+  forget(email);return json(request,response,201,{deleted:true,signedIn:false,account:null},signedOut);
+ }
+ if(route==='password/reset'&&raw&&/"email"/.test(raw.toString('utf8'))){
    const body=fields(raw,['email','code','password']),email=address(body.email),secret=secretOf(body.password);
    if(!emailCodes||!spend(email,'reset',body.code)||!accounts.has(email))throw new Refusal('account_email_code_invalid');
    setPassword(email,secret);

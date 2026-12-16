@@ -1,5 +1,5 @@
-// The account page of a site with no application of its own: sign in, register, change the password, and
-// agree to a client application (an input method, a phone application) signing in with this account.
+// The account page of a site with no application of its own: sign in, register, change the password, delete
+// the account, and agree to a client application (an input method, a phone application) signing in with this account.
 // The site forwards /api/account/* to the RSSD Center. Nothing is kept in the page but the CSRF value.
 const view=document.querySelector('#view'),BASE='/api/account/';
 const authorizing=/\/account\/authorize\/(?:index\.html)?$/.test(location.pathname);
@@ -67,8 +67,8 @@ function emailCode(purpose){
 }
 
 // One form at a time. `run` does the work; a failure shows under the fields and the form can be sent again.
-function form({fields,action,run,extra}){
- const status=el('div'),button=el('button',{type:'submit',text:action});
+function form({fields,action,run,extra,danger}){
+ const status=el('div'),button=el('button',{type:'submit',text:action,...(danger?{class:'danger'}:{})});
  const node=el('form',{onsubmit:async event=>{
   event.preventDefault();if(button.disabled)return;
   button.disabled=true;button.textContent='请稍候…';status.replaceChildren();
@@ -82,7 +82,7 @@ const newPassword=label=>[label,{type:'password',name:'password',autocomplete:'n
 
 // Signing in, registering and setting a password with a reset code share one box that redraws itself, so
 // it works the same on the account page and above a client's request.
-function signedOut(){
+function signedOut(message){
  const box=el('div');
  const draw=(mode,message)=>{
   const link=(text,next)=>el('button',{type:'button',class:'link',text,onclick:()=>draw(next)});
@@ -101,7 +101,7 @@ function signedOut(){
   box.replaceChildren(card(el('h2',{text:chosen.title}),chosen.hint&&note(chosen.hint),message&&note(message,'notice'),form(chosen),
    el('p',{class:'links'},mode!=='signIn'&&link('已有账号，去登录','signIn'),mode==='signIn'&&account.registration&&link('还没有账号，去注册','register'),mode==='signIn'&&link('忘记密码',account.emailCodes?'mail':'reset'),mode==='mail'&&link('用站长给的重置码','reset'))));
  };
- draw('signIn');return box;
+ draw('signIn',message);return box;
 }
 
 function signedIn(message){
@@ -117,7 +117,15 @@ function signedIn(message){
  const change=el('div',{},el('button',{type:'button',class:'plain',text:'更改密码',onclick:()=>change.replaceChildren(form({action:'更改密码',
   fields:[['现在的密码',{type:'password',name:'current',autocomplete:'current-password',maxlength:'200'}],newPassword('新密码（至少 8 个字符）')],
   run:v=>post('password',v).then(()=>render('密码已更改，其他设备和应用里的登录已全部退出。'))}))}));
- return [card(el('div',{class:'me'},el('span',{},el('b',{text:account.email}),allowance),out),status),card(el('h2',{text:'密码'}),message&&note(message,'notice'),change)];
+ // Deleting asks for the password and says first what goes: the account is the pool's, so it goes for every site
+ // and application that signs in with it, and it cannot be brought back.
+ const remove=el('div',{},el('button',{type:'button',class:'plain danger',text:'注销账号',onclick:()=>remove.replaceChildren(
+  note('注销后，这个账号会立即永久删除，不能恢复：所有共用这个账号的网站和应用都无法再用它登录，已登录的设备和应用也会全部退出。同一个邮箱以后可以重新注册，但那是一个新账号。','warning'),
+  form({action:'永久注销账号',danger:true,fields:[['输入密码确认',{type:'password',name:'password',autocomplete:'current-password',maxlength:'200'}]],
+   run:v=>post('delete',{password:v.password}).then(()=>show(signedOut('账号已注销。'))),
+   extra:[el('button',{type:'button',class:'plain',text:'取消',onclick:()=>render()})]}))}));
+ return [card(el('div',{class:'me'},el('span',{},el('b',{text:account.email}),allowance),out),status),card(el('h2',{text:'密码'}),message&&note(message,'notice'),change),
+  card(el('h2',{text:'注销账号'}),remove)];
 }
 
 // A client application's request, from the address. All five values or it is not a request.
