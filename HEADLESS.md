@@ -63,7 +63,7 @@ rssd center withdraw --id <queued demandId>
 ```
 
 `topics.json` is an array (or `{"topics":[…]}`) of
-`{title, brief, workType?, topicKey?, lead?, priority?, voice?, origin?, picture?}`. `pool-add` prints one
+`{title, brief, workType?, topicKey?, lead?, priority?, voice?, origin?, picture?, images?}`. `pool-add` prints one
 result per topic: `created`, `existing` (queued before), `repeat` (the Center
 says which work or open demand it repeats), `conflict`, or `invalid` (not
 sent). Sending the same file again creates nothing new. A work type must be
@@ -82,7 +82,13 @@ field. A topic whose picture fails is not sent:
 - `picture_unchecked`: the same picture may pass on another run (a timeout, a
   dropped connection, a 5xx answer).
 
-`--require-picture` also refuses a topic that names no picture (`invalid`).
+`images` sets how many pictures the work needs in place of the section's minimum:
+`{"minimum": 0}` for a topic with no picture that may be used. The writer records
+it as the task's picture adjustment and Center holds the delivery to it. A brief
+whose 配图 section opens with 不带图 needs it, or the topic is `invalid`.
+
+`--require-picture` also refuses a topic that names no picture (`invalid`),
+unless its `images` set 0.
 
 `pool-leads` lists hot-board terms the Center has collected. A lead suggests a
 topic; it is not a fact or a source. Copy a lead into a topic's `lead` field

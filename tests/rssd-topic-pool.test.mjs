@@ -158,3 +158,15 @@ test('picture form is checked before any download; a run may require a picture, 
  assert.equal(unchecked.state,'invalid');assert.match(unchecked.reason,/pictures are not checked in this run/);
  assert.equal(client.rows.size,0);
 });
+test('a topic with no picture it may use says so in the order, not only in the brief',async()=>{
+ const client=center(),checkPicture=checker(),unpictured=brief.replace('用品种协会页面的图。','不带图。品种协会页面的图没有写明使用条件。');
+ const [refused]=await fillTopicPool({client,...scope,topics:[{title:'缅因猫的毛',brief:unpictured}]});
+ assert.equal(refused.state,'invalid');assert.match(refused.reason,/set images to \{"minimum": 0\}/);
+ const [made]=await fillTopicPool({client,...scope,topics:[{title:'缅因猫的毛',brief:unpictured,images:{minimum:0}}],checkPicture,requirePicture:true});
+ assert.equal(made.state,'created');assert.deepEqual(client.rows.get(made.id).payload.images,{minimum:0});assert.deepEqual(checkPicture.calls,[]);
+ // Only a brief that opens its 配图 section that way is held to it; a topic may also ask for more pictures.
+ assert.equal(poolDemand({title:'缅因猫的体型',brief:brief+'\n这一篇不带图的段落只是说明。',images:{minimum:3}},scope).images.minimum,3);
+ assert.equal('images' in poolDemand(topic('缅因猫的爪子'),scope),false);
+ const [bad]=await fillTopicPool({client,...scope,topics:[{title:'缅因猫的眼睛',brief,images:{minimum:-1}}]});
+ assert.equal(bad.state,'invalid');assert.match(bad.reason,/images\.minimum/);
+});

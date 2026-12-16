@@ -10,7 +10,10 @@ import {sectionsForSite} from '../contracts/site-sections.mjs';
 import {topicPictures,verifyTopicPicture,briefWithPictures} from './rssd-topic-picture.mjs';
 
 export const MAX_POOL_BATCH=1000;
-const KEYS=['title','brief','workType','topicKey','lead','priority','requiredLocales','adaptedFrom','voice','origin','picture'];
+const KEYS=['title','brief','workType','topicKey','lead','priority','requiredLocales','adaptedFrom','voice','origin','picture','images'];
+// A brief whose 配图 section opens by saying the article goes without a picture. The section still asks for
+// one unless the order sets its own minimum, and a writer held to it borrows an unrelated picture.
+const NO_PICTURE=/^## 配图[ \t]*\n\s*(?:不带图|不配图|不用图|无图)/m;
 
 /** What a section takes, from the site profiles: {workTypes, defaultType, articleCards}. */
 export function poolSectionPolicy(profiles,workspaceId,sectionId){
@@ -26,17 +29,20 @@ export function poolSectionPolicy(profiles,workspaceId,sectionId){
  * it asks for the protocol's default editions, Chinese and English. `origin` says who placed the batch, a person
  * or an agent and its model; a topic may state its own. `pictures` are the topic's pictures after they were
  * checked (rssd-topic-picture.mjs): the brief's 配图 section states them. A topic's `picture` is not a demand
- * field; a caller that does not check pictures leaves the brief as written. */
+ * field; a caller that does not check pictures leaves the brief as written. A topic's `images` ({minimum}) is: it sets
+ * how many pictures the work needs in place of the section's minimum, 0 for a topic with no picture that may be used,
+ * and a brief that says 不带图 needs it. */
 export function poolDemand(topic,{workspaceId,sectionId,policy,requiredLocales,origin,pictures=[]}){
  if(!topic||typeof topic!=='object'||Array.isArray(topic))throw Error('A pool topic is an object');
  const unknown=Object.keys(topic).filter(key=>!KEYS.includes(key));if(unknown.length)throw Error('Unknown pool topic field: '+unknown.join(', '));
  if(typeof topic.title!=='string'||!normalizeTitle(topic.title))throw Error('A pool topic needs a title');
  if(typeof topic.brief!=='string'||!topic.brief.trim())throw Error('A pool topic needs a brief');
  if(topic.workType!=null&&policy&&!policy.workTypes.includes(topic.workType))throw Error('This section does not take '+topic.workType+' works');
+ if(NO_PICTURE.test(topic.brief)&&topic.images?.minimum!==0)throw Error('The brief says the article has no picture: set images to {"minimum": 0}');
  const id='pool-'+protocol.hash([workspaceId,sectionId,normalizeTitle(topic.title)]).slice(0,40);
  return protocol.demand({id,workspaceId,sectionId,kind:'write',title:topic.title.trim(),brief:briefWithPictures(topic.brief.trim(),pictures),requiredLocales:topic.requiredLocales||requiredLocales,
   priority:topic.priority??0,...(topic.workType!=null?{workType:topic.workType}:{}),...(topic.adaptedFrom!=null?{adaptedFrom:topic.adaptedFrom}:{}),
-  ...(topic.topicKey!=null?{topicKey:topic.topicKey}:{}),...(topic.lead!=null?{lead:topic.lead}:{}),...(topic.voice!=null?{voice:topic.voice}:{}),...((topic.origin??origin)!=null?{origin:topic.origin??origin}:{})});
+  ...(topic.topicKey!=null?{topicKey:topic.topicKey}:{}),...(topic.lead!=null?{lead:topic.lead}:{}),...(topic.voice!=null?{voice:topic.voice}:{}),...(topic.images!=null?{images:topic.images}:{}),...((topic.origin??origin)!=null?{origin:topic.origin??origin}:{})});
 }
 
 // Who placed it is not part of what was asked: the Center adds the device to it, and a batch sent again by
@@ -54,7 +60,7 @@ const sameDemand=(row,demand)=>{try{return protocol.canonical(withoutOrigin(prot
  * With `checkPicture` ({fetchImage, measure}), the pictures a topic names are fetched and checked before the
  * topic is sent, in a dry run too. A topic whose picture fails is not sent: `picture_refused` when the picture
  * has to be replaced, `picture_unchecked` when the same picture may pass on another run. `requirePicture` also
- * refuses a topic that names none (`invalid`). Without `checkPicture` a topic that names pictures is `invalid`,
+ * refuses a topic that names none (`invalid`), unless its `images` say it needs none. Without `checkPicture` a topic that names pictures is `invalid`,
  * so a picture is never written into a brief unchecked.
  */
 export async function fillTopicPool({client,workspaceId,sectionId,topics,policy,requiredLocales,origin,dryRun=false,checkPicture=null,requirePicture=false}){
@@ -68,7 +74,7 @@ export async function fillTopicPool({client,workspaceId,sectionId,topics,policy,
    // Form first, with the brief as written, so a topic that could not be queued anyway costs no download.
    demand=poolDemand(topic,{workspaceId,sectionId,policy,requiredLocales,origin});named=topicPictures(topic);
    if(named.length&&!checkPicture)throw Error('This topic names a picture, and pictures are not checked in this run');
-   if(requirePicture&&!named.length)throw Error('This topic names no picture');
+   if(requirePicture&&!named.length&&demand.images?.minimum!==0)throw Error('This topic names no picture');
   }catch(error){results.push({state:'invalid',title,reason:error.message});continue;}
   if(sent.has(demand.id)){results.push({id:demand.id,title:demand.title,state:'existing',reason:'listed twice in this batch'});continue;}
   let failed=null;

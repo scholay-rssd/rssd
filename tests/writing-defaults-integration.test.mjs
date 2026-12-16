@@ -20,6 +20,23 @@ test('a Center claim supplies exactly the same skills as file authoring and surv
  const changed=structuredClone(claim);changed.payload.writingDefaults=resolveWritingDefaults(catalog,'metho','statistics');
  await assert.rejects(centerSkillSnapshot({...args,claim:changed}),/认领不匹配/);
 });
+test('an order that sets its pictures becomes the task picture adjustment of its claim',async t=>{
+ const directory=await temp(t),baseline=resolveWritingDefaults(catalog,'metho','methods');assert.equal(baseline.images.minimum,1);
+ const claim={id:'fixture-unpictured',generation:1,workspaceId:'metho',sectionId:'methods',kind:'write',payload:{writingDefaults:baseline,images:{minimum:0}}};
+ const args={claim,directory,origin:'https://center.example',writingPolicy:baseline.writingPolicy};
+ const saved=await centerSkillSnapshot(args);
+ assert.deepEqual(saved.defaults.adjustment,{origin:'task',instructions:'',images:{minimum:0}});assert.equal(saved.defaults.images.minimum,0);
+ assert.match(saved.defaults.instructions,/本篇明确的配图调整：\{"minimum":0\}/);
+ const notebook={blocks:[{id:'body',type:'paragraph',state:'ready',text:'正文'}]};
+ assert.deepEqual(rules.deliveryIssues(notebook,saved.defaults).filter(issue=>/图片/.test(issue)),[]);
+ assert.deepEqual(await centerSkillSnapshot(args),saved);
+ // The saved snapshot belongs to this order: a claim whose order no longer sets the pictures cannot resume it.
+ const {images:_,...payload}=claim.payload;
+ await assert.rejects(centerSkillSnapshot({...args,claim:{...claim,payload}}),/配图调整与单子不一致/);
+ // Without the field the section's minimum stands, as before.
+ const plain=await centerSkillSnapshot({...args,claim:{...claim,id:'fixture-plain',payload},directory:await temp(t)});
+ assert.equal(plain.defaults.adjustment.origin,'local');assert.equal(plain.defaults.images.minimum,1);
+});
 test('workspace migration preserves old guidance, then explicitly loads the online baseline before preferences',async t=>{
  const root=await temp(t);await mkdir(join(root,'.agents/skills/site-writing'),{recursive:true});await writeFile(join(root,'.agents/skills/site-writing/SKILL.md'),'old local custom guide');await writeFile(join(root,'AGENTS.md'),'existing instructions');
  const client={origin:'https://center.example',writingDefaultCatalog:async()=>catalog,writingDefaults:async(w,s)=>resolveWritingDefaults(catalog,w,s)};
