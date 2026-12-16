@@ -108,6 +108,7 @@ export function validateCenterSkillSnapshot(snapshot,{claim,scope,writingPolicy}
   const baseline=defaults.snapshot(snapshot.defaults?.baseline,{workspaceId:scope.workspaceId,sectionId:scope.sectionId,siteId:scope.siteId}),effective=defaults.compose(baseline,snapshot.defaults.adjustment);
   if(snapshot.defaults.hash!==effective.hash||snapshot.defaults.instructions!==effective.instructions||protocol.canonical(snapshot.skills)!==protocol.canonical(baseline.skills)||protocol.canonical(snapshot.references)!==protocol.canonical(baseline.references))throw Error('原任务的线上写作规则或本地调整已变化');
   if(claim.payload?.writingDefaults&&claim.payload.writingDefaults.hash!==baseline.hash)throw Error('线上写作规则与原认领不匹配');
+  if(claim.payload?.writingDefaults&&protocol.canonical(snapshot.defaults.adjustment.images??null)!==protocol.canonical(claim.payload.images??null))throw Error('原任务的配图调整与单子不一致');
   return snapshot;
  }
  if(!snapshot||![1,2].includes(snapshot.version)||snapshot.demandId!==claim.id||snapshot.generation!==claim.generation||!protocol.canonical(snapshot.scope)||protocol.canonical(snapshot.scope)!==protocol.canonical(scope)||snapshot.policyVersion!==writingPolicy.version||snapshot.policyHash!==sha(writingPolicy.instructions)||!Array.isArray(snapshot.skills)||snapshot.skills.length!==centerSkillIds(scope).length)throw Error('原任务的写作技能快照不匹配');
@@ -127,7 +128,9 @@ export async function centerSkillSnapshot({claim,directory,writingPolicy,writing
  let root;
  if(claim.payload?.writingDefaults){
   const client=createWritingDefaultsReader({origin});
-  const context=await authoringWritingDefaults({client,workspaceId:scope.workspaceId,sectionId:scope.sectionId,siteId:scope.siteId,directory,binding:{kind:'center-claim',demandId:claim.id,generation:claim.generation},providedBaseline:claim.payload.writingDefaults});
+  // An order that sets its own pictures is the task's adjustment to them; Center holds the delivery to it.
+  const local=claim.payload.images?{origin:'task',images:claim.payload.images}:{};
+  const context=await authoringWritingDefaults({client,workspaceId:scope.workspaceId,sectionId:scope.sectionId,siteId:scope.siteId,directory,binding:{kind:'center-claim',demandId:claim.id,generation:claim.generation},providedBaseline:claim.payload.writingDefaults,local});
   const value={version:3,demandId:claim.id,generation:claim.generation,scope,policyVersion:writingPolicy.version,policyHash:sha(writingPolicy.instructions),defaults:context,skills:context.baseline.skills,references:context.baseline.references};
   const snapshot={...value,snapshotHash:protocol.hash(value)};await writeCenterJson(file,snapshot);return validateCenterSkillSnapshot(snapshot,{claim,scope,writingPolicy});
  }
