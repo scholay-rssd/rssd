@@ -176,6 +176,37 @@ test('the mock signs a client in with PKCE and serves it by its token',async t=>
  await failure(await post('token',{grantType:'password'},plain),'account_invalid_request');
 });
 
+test('the mock deletes an account from the page and from a client, with the password',async t=>{
+ const {createHash}=await import('node:crypto');
+ const clients=[{id:'ime',name:'输入法',redirectUris:['xsime://sign-in']}];
+ const {base,open}=await start(t,{clients}),b=await open(),other=await open();
+ const post=(who,route,body,extra='')=>fetch(base+'/api/account/'+route,{method:'POST',headers:{...who.headers,cookie:who.cookie+extra},body:JSON.stringify(body)});
+ const session=async(who,extra)=>(await (await fetch(base+'/api/account/session',{headers:{cookie:who.cookie+extra}})).json()).signedIn;
+ const kept=response=>'; '+response.headers.get('set-cookie').split(';')[0];
+ const first=kept(await post(b,'register',{email:'reader@mail.example',password:'long enough'}));
+ const second=kept(await post(other,'sign-in',{email:'reader@mail.example',password:'long enough'}));
+ await failure(await post(other,'delete',{password:'long enough'}),'account_sign_in_required');
+ await failure(await post(b,'delete',{password:'not this'},first),'account_wrong_password');
+ await failure(await fetch(base+'/api/account/delete',{method:'POST',headers:{'content-type':'application/json',cookie:b.cookie+first},body:'{"password":"long enough"}'}),'account_session_required');
+ const gone=await post(b,'delete',{password:'long enough'},first);
+ assert.equal(gone.status,201);assert.match(gone.headers.get('set-cookie'),/Max-Age=0/);assert.deepEqual(await gone.json(),{deleted:true,signedIn:false,account:null});
+ assert.equal(await session(b,first),false);assert.equal(await session(other,second),false);
+ await failure(await post(other,'sign-in',{email:'reader@mail.example',password:'long enough'}),'account_sign_in_failed');
+ // From a client: its access token names the account.
+ const made=kept(await post(b,'register',{email:'reader@mail.example',password:'long enough'}));
+ const verifier='v'.repeat(43),want={clientId:'ime',redirectUri:'xsime://sign-in',codeChallenge:createHash('sha256').update(verifier).digest('base64url'),codeChallengeMethod:'S256',state:'state-0123456789'};
+ const code=new URL((await (await post(b,'authorize',want,made)).json()).callback).searchParams.get('code');
+ const plain={'content-type':'application/json'};
+ const tokens=await (await fetch(base+'/api/account/token',{method:'POST',headers:plain,body:JSON.stringify({grantType:'authorization_code',code,codeVerifier:verifier,clientId:'ime',redirectUri:'xsime://sign-in'})})).json();
+ const remove=(access,password)=>fetch(base+'/api/account/delete',{method:'POST',headers:{...plain,authorization:'Bearer '+access},body:JSON.stringify({password})});
+ await failure(await remove('rssd_at_'+'x'.repeat(43),'long enough'),'account_token_invalid');
+ await failure(await remove(tokens.accessToken,'not this'),'account_wrong_password');
+ const byClient=await remove(tokens.accessToken,'long enough');
+ assert.equal(byClient.status,201);assert.equal(byClient.headers.get('set-cookie'),null);assert.deepEqual(await byClient.json(),{deleted:true,signedIn:false,account:null});
+ await failure(await fetch(base+'/api/account/me',{headers:{...plain,authorization:'Bearer '+tokens.accessToken}}),'account_token_invalid');
+ assert.equal(await session(b,made),false);
+});
+
 test('with --email-codes the mock prints a code instead of mailing it, and registering and resetting need it',async t=>{
  const {base,open}=await start(t,{emailCodes:true}),b=await open();
  const post=(route,body)=>fetch(base+'/api/account/'+route,{method:'POST',headers:b.headers,body:JSON.stringify(body)});

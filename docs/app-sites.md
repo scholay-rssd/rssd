@@ -389,6 +389,22 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
 
 接口和错误代码以 rssd-center 的 `rssd/SITE-SERVICES.md` 为准；本地假服务（见下文）照同一份约定应答 `/api/account/*`。
 
+### 注销账号（2026-12-17）
+
+用户可以自己注销账号。应用商店要求能在 App 里建账号的应用，也能在 App 里注销。
+
+- `POST /api/account/delete` `{password}`，应答 `{deleted: true, signedIn: false, account: null}`。
+  - **从网页调：**和改密码一样，要已登录，带访客 cookie、`Origin` 和 CSRF 值；应答清掉登录 cookie。
+  - **从客户端调：**带 `Authorization: Bearer 访问令牌`，不带 cookie；调完客户端自己丢掉令牌。
+  - **两种都要再输一次密码。**输错返回 `account_wrong_password`（403），和改密码合计 15 分钟 10 次。
+- **注销按账号池算。**账号属于账号池，注销后共用这个池的所有站点和应用都不能再用它登录，已有的登录全部失效。
+  页面在用户确认前要说清这一点，也要说清不能恢复。
+- **删掉的：**账号本身（邮箱和密码哈希）、全部网页会话和客户端登录、各种码、寄到这个邮箱的验证码。
+  同一个邮箱以后可以重新注册，但那是新账号。
+- **留下的：**审计记录 `account.delete` 和 AI 用量按账号 id 计的次数，两者都不含邮箱。账号删了以后，这个 id 不再对应任何人。
+- **站点服务器：**nginx 多放行一条 `location = /api/account/delete`，转给 Center，`Authorization` 原样带上。
+- **引擎的账号页：**登录后多一栏"注销账号"，点开先说明后果，再输密码确认。
+
 ### 客户端登录实际做了什么（第 6 步，2026-12-14）
 
 流程就是上面「客户端登录」那五步，定下来的细节：
@@ -410,7 +426,7 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
 - **吊销。** 客户端自己退出只结束它自己的令牌。改密码、找回密码、站长"退出所有会话"和停用账号结束全部客户端的令牌。
   站长从站点的客户端名单里删掉一个客户端，它已有的登录在下次刷新时失效。
 - **站点服务器要做的。** 除了已有的账号转发，再加 `POST /api/account/authorize/check`、`POST /api/account/authorize`、
-  `POST /api/account/token`、`POST /api/account/token/revoke`、`GET /api/account/me`；应用做首页的站点还要把
+  `POST /api/account/token`、`POST /api/account/token/revoke`、`GET /api/account/me`（后来又加了 `POST /api/account/delete`，见"注销账号"）；应用做首页的站点还要把
   `/account/authorize` 交给应用入口。`Authorization` 请求头原样转给 Center。
 
 #### 引擎的账号页（2026-12-15）
@@ -420,7 +436,7 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
 
 | 文件 | 地址 | 内容 |
 | --- | --- | --- |
-| `account/index.html` | `/account/` | 登录、注册、找回密码（邮箱验证码或站长给的重置码）；登录后显示邮箱、今天的 AI 次数、退出和改密码 |
+| `account/index.html` | `/account/` | 登录、注册、找回密码（邮箱验证码或站长给的重置码）；登录后显示邮箱、今天的 AI 次数、退出、改密码和注销账号 |
 | `account/authorize/index.html` | `/account/authorize/` | 客户端应用请求登录时的确认页 |
 | `account/style.css`、`account/app.js` | 同名 | 两页共用 |
 
