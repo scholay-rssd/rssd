@@ -23,6 +23,16 @@ test('translation orders refer to an immutable source and policy targets cannot 
   const target={destinationId:'website',locale:'en'};
   assert.throws(()=>protocol.policy({targets:[target,target]}),/Duplicate/);
 });
+test('a write demand may set its own picture minimum, and one that sets none keeps its shape',()=>{
+  const base={id:'pool-one',workspaceId:'research',sectionId:'methods',title:'No picture'};
+  assert.equal('images' in protocol.demand(base),false);
+  assert.deepEqual(protocol.demand({...base,images:{minimum:0}}).images,{minimum:0});
+  assert.deepEqual(protocol.demand({...base,images:{minimum:3}}).images,{minimum:3});
+  assert.notEqual(protocol.hash(protocol.demand(base)),protocol.hash(protocol.demand({...base,images:{minimum:0}})));
+  for(const images of [{minimum:-1},{minimum:21},{minimum:1.5},{},{minimum:0,sourceMode:'actual-object'},[0],'none'])
+    assert.throws(()=>protocol.demand({...base,images}),/images/i,JSON.stringify(images));
+  assert.throws(()=>protocol.demand({...base,kind:'translate',source:{workId:'work-one',locale:'zh-CN',revision:1},images:{minimum:0}}),/Only a write demand/);
+});
 test('editions must list every body-referenced center media ID before they can be accepted',()=>{
   const mediaId='media-'+'a'.repeat(48),body='Complete prose.\n\n![One](/api/rssd/v1/media/'+mediaId+'/raw)\n\n![Two](https://center.example/api/rssd/v1/media/media-second/raw)';
   assert.deepEqual(protocol.referencedMediaIds(body),[mediaId,'media-second']);
