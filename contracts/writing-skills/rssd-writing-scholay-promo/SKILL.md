@@ -1,8 +1,8 @@
 ---
 name: rssd-writing-scholay-promo
-description: Scholay 产品推广稿（广告）；Scholay 帮助中心产品动态栏目的写法。
+description: Scholay 产品推广稿（广告）；帮助中心产品动态栏目的写法。
 metadata:
-  version: 2026.12.05.1
+  version: 2026.12.17.1
 ---
 
 # Scholay 产品推广稿

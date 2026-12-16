@@ -44,7 +44,7 @@ export function scholayMaterial(mount){
   try{return mount.kind==='web'&&SCHOLAY_PRODUCT_HOSTS.has(new URL(mount.url).hostname.toLowerCase());}catch{return false;}
 }
 export function checkMaterialsWorkspace(mounts,workspaceId){
-  if(workspaceId!==SCHOLAY_MATERIALS_WORKSPACE&&mounts.some(scholayMaterial))throw Error('Scholay 页面截图、科研助手实操和界面演示只用于 Scholay 帮助中心（help.scholay.com）的选题；请把这条选题改投 scholay-help');
+  if(workspaceId!==SCHOLAY_MATERIALS_WORKSPACE&&mounts.some(scholayMaterial))throw Error('Scholay 页面截图、科研助手实操和界面演示只用于 帮助中心（help.scholay.com）的选题；请把这条选题改投 scholay-help');
 }
 
 export function orderMounts(brief){
