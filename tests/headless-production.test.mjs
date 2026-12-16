@@ -26,7 +26,7 @@ test('site brand policy keeps pets exclusive and does not duplicate Scholay on t
  assert.deepEqual(siteBrandIds('enter'),['site:enter','scholay-platform','enterscholar']);
  const mounts=siteBrandMounts('pets');
  assert.equal(mounts.length,1);
- assert.match(mounts[0].endnotes[0].text,/\[小猪萌宠\]\(https:\/\/pet\.piggytuck\.com\)/);
+ assert.match(mounts[0].endnotes[0].text,/\[小朱萌宠\]\(https:\/\/pet\.piggytuck\.com\)/);
  assert.doesNotMatch(mounts[0].endnotes[0].text,/scholay\.com|enterscholar/);
  const today=siteBrandMounts('scholay-today');
  assert.equal(today.map(b=>b.id).filter(id=>id==='scholay-platform'||id.startsWith('site:scholay-today')).length,1);

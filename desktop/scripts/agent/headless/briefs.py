@@ -84,10 +84,10 @@ add("enter", "search", "observation", "为「学术之门」站的「学术检�
 add("enter", "courses", "observation", "为「学术之门」站的「课程资源」板块写一篇：介绍一门面向学者或研究生的公开课程、培训或工作坊（可由下面候选触发），核实开课方、形式、费用和报名状态；无法核实的记入私有 verification 待办，不推断免费或报名有效。", short(E, ["课程资源"]))
 
 P = sp("pets")
-add("pets", "pet-news", "observation", "为「小猪萌宠」站的「宠物资讯」板块写一篇：选一条最近 30 天内的宠物相关新闻或研究（可由下面候选触发），核对原始来源，讲清发生了什么、对养宠人意味着什么。语气亲切，但事实严谨。", short(P, ["宠物资讯"]))
-add("pets", "daily-cat", "observation", "为「小猪萌宠」站的「每日一猫」板块写一篇猫品种介绍：选一个猫品种，讲起源、外形、性格、常见健康问题和饲养要点，以品种协会（如 CFA、TICA）或兽医资料为来源。必须有真实猫咪照片（优先 Wikimedia Commons 等合规原图）。", short(P, ["每日一猫"]))
-add("pets", "daily-dog", "observation", "为「小猪萌宠」站的「每日一狗」板块写一篇犬种介绍：选一个犬种，讲起源、外形、性格、运动与训练需求、常见健康问题，以犬业协会（如 AKC、FCI）或兽医资料为来源。必须有真实狗狗照片（优先 Wikimedia Commons 等合规原图）。", short(P, ["每日一狗"]))
-add("pets", "exotic-pets", "observation", "为「小猪萌宠」站的「异宠大全」板块写一篇：介绍一种异宠（爬宠、小型哺乳动物、鸟类或水族等），讲习性、饲养环境、饮食、健康与合法性/伦理提醒，以兽医或专业饲养资料为来源。必须有真实动物照片（优先 Wikimedia Commons 等合规原图）。", short(P, ["异宠大全"]))
+add("pets", "pet-news", "observation", "为「小朱萌宠」站的「宠物资讯」板块写一篇：选一条最近 30 天内的宠物相关新闻或研究（可由下面候选触发），核对原始来源，讲清发生了什么、对养宠人意味着什么。语气亲切，但事实严谨。", short(P, ["宠物资讯"]))
+add("pets", "daily-cat", "observation", "为「小朱萌宠」站的「每日一猫」板块写一篇猫品种介绍：选一个猫品种，讲起源、外形、性格、常见健康问题和饲养要点，以品种协会（如 CFA、TICA）或兽医资料为来源。必须有真实猫咪照片（优先 Wikimedia Commons 等合规原图）。", short(P, ["每日一猫"]))
+add("pets", "daily-dog", "observation", "为「小朱萌宠」站的「每日一狗」板块写一篇犬种介绍：选一个犬种，讲起源、外形、性格、运动与训练需求、常见健康问题，以犬业协会（如 AKC、FCI）或兽医资料为来源。必须有真实狗狗照片（优先 Wikimedia Commons 等合规原图）。", short(P, ["每日一狗"]))
+add("pets", "exotic-pets", "observation", "为「小朱萌宠」站的「异宠大全」板块写一篇：介绍一种异宠（爬宠、小型哺乳动物、鸟类或水族等），讲习性、饲养环境、饮食、健康与合法性/伦理提醒，以兽医或专业饲养资料为来源。必须有真实动物照片（优先 Wikimedia Commons 等合规原图）。", short(P, ["异宠大全"]))
 
 (OUT / "plan.json").write_text(json.dumps(B, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 for row in B:

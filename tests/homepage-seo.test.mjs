@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {addHomepageStructuredData} from '../web/engine/homepage-seo.mjs';
-const site={name:'学术海',origin:'https://pm.scholay.com'};
+const site={name:'学术之海',origin:'https://pm.scholay.com'};
 const page=(route='/',lang='zh-CN')=>`<!doctype html><html lang="${lang}"><head><title>项目 &amp; 笔记</title><meta content="已有页面 &quot;介绍&quot;" name="description"><link href="${site.origin}${route}" rel="canonical"></head><body><main>已有内容</main><script>window.keep = true;</script></body></html>`;
 const schema=html=>JSON.parse(html.match(/<script type="application\/ld\+json" data-homepage-seo>([\s\S]*?)<\/script>/)[1]);
 test('homepage build adds linked site/page data while preserving all existing HTML',()=>{

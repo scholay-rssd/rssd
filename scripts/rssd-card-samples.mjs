@@ -35,7 +35,7 @@ const norm=value=>String(value).normalize('NFKC').replace(/[‘’]/g,"'").repla
 export const PALETTE={paper:'#fbf6ee',ink:'#33291f',muted:'#7a6a58',accent:'#8a633b'};
 export const CODE_RULES={width:CARD.width,height:CARD.height,maxCards:40,minFont:22,minPictureWidth:600,minPictureHeight:480,maxQuote:60,maxLabel:12,maxLabelsPerCard:40};
 export const LOCALES={
- 'zh-CN':{brand:'小猪萌宠',rules:{maxQuote:60,maxLabel:12,maxLabelsPerCard:40},
+ 'zh-CN':{brand:'小朱萌宠',rules:{maxQuote:60,maxLabel:12,maxLabelsPerCard:40},
   lettering:/^[\p{Script=Han}A-Za-z0-9０-９%％℃～~，、：；。！？·—\-.]+$/u,headline:{cover:14,other:12},line:18,editsPer:10},
  en:{brand:'pet.piggytuck.com',rules:{maxQuote:160,maxLabel:24,maxLabelsPerCard:70},
   lettering:/^[A-Za-z0-9 ,.:;!?'’\-–%°℃~&]+$/u,headline:{cover:36,other:28},line:38,editsPer:15}};

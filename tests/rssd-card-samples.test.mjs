@@ -12,7 +12,7 @@ const note=body=>`---
 title: 家兔吃什么
 summary: 摘要
 date: 2026-11-18
-author: 小猪盖被 · 萌宠
+author: 小朱盖被 · 萌宠
 category: 异宠大全
 rssd-id: center-test
 rssd-section: exotic-pets
@@ -80,7 +80,7 @@ test('drawn lettering must read back as planned, with nothing extra and nothing 
  const at=(text,y=0.2)=>({text,confidence:1,x:0.1,y,w:0.5,h:0.04});
  assert.deepEqual(checkLettering(['牧草不限量','约占饮食85%'],[at('牧草不限量'),at('约占饮食85%',0.3)],window),[]);
  assert.match(checkLettering(['牧草不限量'],[at('牧单不限量')],window).join(),/not drawn correctly/);
- assert.match(checkLettering(['牧草不限量'],[at('牧草不限量'),at('小猪萌宠',0.4)],window).join(),/Extra text/);
+ assert.match(checkLettering(['牧草不限量'],[at('牧草不限量'),at('小朱萌宠',0.4)],window).join(),/Extra text/);
  assert.match(checkLettering(['牧草不限量'],[at('牧草不限量',0.9)],window).join(),/too close to the edge/);
 });
 

@@ -98,7 +98,7 @@ test('English pages take the site, section and author names from the site langua
  // The system's own uncertainty about the source revision is data, not a notice to readers.
  assert.doesNotMatch(en,/unverified source revision|This English edition/);assert.match(en,/<article class="rssd-article"[^>]* data-source-version-state="unknown"/);
  assert.equal(JSON.parse(await readFile(join(dir,'language-editions.json'),'utf8')).editions[0].sourceVersionState,'unknown');
- assert.match(zh,/<p class="rssd-kicker">小猪萌宠 \/ 每日一狗<\/p>/);assert.doesNotMatch(zh,/Piggytuck Pets|Dog of the Day/);
+ assert.match(zh,/<p class="rssd-kicker">小朱萌宠 \/ 每日一狗<\/p>/);assert.doesNotMatch(zh,/Piggytuck Pets|Dog of the Day/);
  const home=await readFile(join(dir,'en/index.html'),'utf8');
  assert.match(home,/<title>Piggytuck Pets<\/title>/);assert.match(home,/<h1>Piggytuck Pets<\/h1><p>Welcome to my pet planet\.<\/p>/);
  assert.match(await readFile(join(dir,'en/content-feed.xml'),'utf8'),/<category>Dog of the Day<\/category>/);
