@@ -1,4 +1,4 @@
-import {readFile,writeFile,mkdir,rename,readlink,access,readdir,lstat,chmod,realpath,link,unlink} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,rename,readlink,access,readdir,lstat,chmod,realpath,link,unlink,rm} from 'node:fs/promises';
 import {join,dirname,relative} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fork} from 'node:child_process';
@@ -109,29 +109,34 @@ export async function buildAndActivate({job,site,source,base,baseline,media,bind
     }catch(error){if(error.code!=='ENOENT')throw error;}
   }
   const buildId=randomUUID(),release='admin-'+buildId,stage=join(base,'releases','.building-'+buildId),target=join(base,'releases',release);
+  await removeStaleStages(join(base,'releases'));
   await mkdir(stage,{recursive:true});
-  const mediaHashes={},mediaByteHashes={};
-  for(const asset of new Map(job.packets.flatMap(p=>packetMedia(p).map(a=>[a.path,a]))).values()){
-    if(!media)throw Error('Publication media store is unavailable');const bytes=await media.bytes(asset),path=asset.path.slice(1);
-    await mkdir(dirname(join(stage,path)),{recursive:true});await writeFile(join(stage,path),bytes);mediaHashes[path]=digest(bytes);mediaByteHashes[path]=byteHash(bytes);
-  }
-  const snapshot=snapshotForPackets(job.packets,site,baseline,job.previousPackets);
-  for(const packet of job.packets.filter(x=>x.locale==='en'&&visible(x))){const id=baseline?.rssdIdentity?.[contentKey(packet)]?.id||'rssd-'+contentKey(packet).slice(0,32),view=snapshot.news.find(x=>x.id===id&&x.locale==='en');if(!view)throw Error('English view missing');delete view.translationOf;const binding=bindingStore?bindingStore.lookup(packet):{state:'unknown'};view.translationSourceStatus=binding.state;if(binding.state==='verified'){view.translationSourceHashVersion=binding.binding.sourceHashVersion;view.translationOf={articleId:binding.binding.sourceArticleId,revision:binding.binding.sourceRevision,sha256:binding.binding.sourceRenderHash};}}
-  const snapshotHash=p.hash(snapshot);
-  const manifest=await render({job:{id:buildId,snapshot,snapshot_hash:snapshotHash},target:stage,source,previousRoot:current,site});
-  Object.assign(manifest.hashes,mediaHashes);manifest.byteHashes={...manifest.byteHashes,...mediaByteHashes};
-  for(const packet of job.packets){
-    const path='rssd-content/'+contentKey(packet)+'.json',bytes=JSON.stringify(packet);await mkdir(dirname(join(stage,path)),{recursive:true});await writeFile(join(stage,path),bytes);manifest.hashes[path]=p.hash(bytes);
-  }
-  // Fail before activation when the renderer omitted a requested edition.
-  for(const {packet} of items){
-    if(visible(packet))await access(join(stage,packet.route.slice(1),'index.html'));
-    else {try{await access(join(stage,packet.route.slice(1),'index.html'));throw Error('Renderer retained a removed edition');}catch(error){if(error.code!=='ENOENT')throw error;}}
-  }
-  manifest.rssd={requestId:job.id,requestIds:items.map(item=>item.id),packetHash:p.hash(job.packet),operation:operation(job.packet),operationSequence:job.operationSequence,translationBindingPolicy:1,...(job.bindingRefresh?{bindingRefresh:job.bindingRefresh}:{})};
-  try{manifest.previousRelease=(await readlink(current)).split(/[\\/]/).at(-1);}catch(error){if(error.code!=='ENOENT')throw error;}
-  await writeFile(join(stage,'release.json'),JSON.stringify(manifest));await makePublic(stage);
-  await linkUnchanged(stage,{base,current});await rename(stage,target);
+  // A failed build removes its unfinished folder: each one is a whole copy of the site.
+  let manifest;
+  try{
+    const mediaHashes={},mediaByteHashes={};
+    for(const asset of new Map(job.packets.flatMap(p=>packetMedia(p).map(a=>[a.path,a]))).values()){
+      if(!media)throw Error('Publication media store is unavailable');const bytes=await media.bytes(asset),path=asset.path.slice(1);
+      await mkdir(dirname(join(stage,path)),{recursive:true});await writeFile(join(stage,path),bytes);mediaHashes[path]=digest(bytes);mediaByteHashes[path]=byteHash(bytes);
+    }
+    const snapshot=snapshotForPackets(job.packets,site,baseline,job.previousPackets);
+    for(const packet of job.packets.filter(x=>x.locale==='en'&&visible(x))){const id=baseline?.rssdIdentity?.[contentKey(packet)]?.id||'rssd-'+contentKey(packet).slice(0,32),view=snapshot.news.find(x=>x.id===id&&x.locale==='en');if(!view)throw Error('English view missing');delete view.translationOf;const binding=bindingStore?bindingStore.lookup(packet):{state:'unknown'};view.translationSourceStatus=binding.state;if(binding.state==='verified'){view.translationSourceHashVersion=binding.binding.sourceHashVersion;view.translationOf={articleId:binding.binding.sourceArticleId,revision:binding.binding.sourceRevision,sha256:binding.binding.sourceRenderHash};}}
+    const snapshotHash=p.hash(snapshot);
+    manifest=await render({job:{id:buildId,snapshot,snapshot_hash:snapshotHash},target:stage,source,previousRoot:current,site});
+    Object.assign(manifest.hashes,mediaHashes);manifest.byteHashes={...manifest.byteHashes,...mediaByteHashes};
+    for(const packet of job.packets){
+      const path='rssd-content/'+contentKey(packet)+'.json',bytes=JSON.stringify(packet);await mkdir(dirname(join(stage,path)),{recursive:true});await writeFile(join(stage,path),bytes);manifest.hashes[path]=p.hash(bytes);
+    }
+    // Fail before activation when the renderer omitted a requested edition.
+    for(const {packet} of items){
+      if(visible(packet))await access(join(stage,packet.route.slice(1),'index.html'));
+      else {try{await access(join(stage,packet.route.slice(1),'index.html'));throw Error('Renderer retained a removed edition');}catch(error){if(error.code!=='ENOENT')throw error;}}
+    }
+    manifest.rssd={requestId:job.id,requestIds:items.map(item=>item.id),packetHash:p.hash(job.packet),operation:operation(job.packet),operationSequence:job.operationSequence,translationBindingPolicy:1,...(job.bindingRefresh?{bindingRefresh:job.bindingRefresh}:{})};
+    try{manifest.previousRelease=(await readlink(current)).split(/[\\/]/).at(-1);}catch(error){if(error.code!=='ENOENT')throw error;}
+    await writeFile(join(stage,'release.json'),JSON.stringify(manifest));await makePublic(stage);
+    await linkUnchanged(stage,{base,current});await rename(stage,target);
+  }catch(error){await rm(stage,{recursive:true,force:true}).catch(()=>{});throw error;}
   await activateRelease({base,release:target,verify:()=>verifyRelease(manifest)});
   return receiptFor(items[0],release,site);
 }
@@ -155,6 +160,21 @@ export function renderInProcess(args,{timeoutMs=RENDER_TIMEOUT_MS}={}){
   });
 }
 export const RENDER_TIMEOUT_MS=30*60*1000;
+/** Unfinished build folders older than this were left by a receiver killed mid-build: a render ends within its timeout. */
+export const STALE_STAGE_MS=2*RENDER_TIMEOUT_MS;
+/** Removes `.building-*` folders in `releases` that no build can still be writing. A crash or kill of the
+ * receiver skips the cleanup in `buildAndActivate`, and each folder is a whole copy of the site. */
+export async function removeStaleStages(releases,{now=Date.now(),maxAge=STALE_STAGE_MS}={}){
+  let names;try{names=await readdir(releases);}catch(error){if(error.code==='ENOENT')return [];throw error;}
+  const removed=[];
+  for(const name of names){
+    if(!/^\.building-[a-zA-Z0-9-]+$/.test(name))continue;
+    const path=join(releases,name),info=await lstat(path).catch(()=>null);
+    if(!info?.isDirectory()||now-info.mtimeMs<maxAge)continue;
+    await rm(path,{recursive:true,force:true});removed.push(name);
+  }
+  return removed;
+}
 /** Renders in this process; for tests and tools that do not need a separate one. */
 export const renderHere=args=>buildSiteRelease(args);
 // The service keeps a private umask for its state; the web server reads releases as another user.
