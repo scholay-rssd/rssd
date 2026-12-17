@@ -93,6 +93,7 @@ rssd 还能承载**功能站点**：站点上挂着可以用的应用，应用�
 | `GET /api/ai/session` | `/api/rssd/public/v1/sites/SITE/ai/session` | 取访客身份、剩余额度。不列出本站用哪些模型 |
 | `POST /api/ai/chat` | `/api/rssd/public/v1/sites/SITE/ai/chat` | 对话，流式返回 |
 | `POST /api/ai/v1/chat/completions` | 同上 | 同一个对话接口。给按 OpenAI 地址规则请求的客户端用（基地址填 `站点/api/ai/v1`），只有接了这类客户端的站点才需要转发 |
+| `POST /api/ai/messages`、`POST /api/ai/v1/messages` | `/api/rssd/public/v1/sites/SITE/ai/messages` | 同一个对话接口的 messages 格式：`system` 单独一项，内容是文字或 `text`、`image` 块，流式返回 `message_start` … `message_stop` 事件。Center 负责和上游格式互转，额度、计数、报错规则与上面相同。只有接了这类客户端的站点才需要转发 |
 | `/api/account/*` | `/api/rssd/public/v1/sites/SITE/account/*` | 注册、登录、退出、找回密码、客户端令牌 |
 | `/api/storage/*` | `/api/rssd/public/v1/sites/SITE/storage/*` | 按用户、按应用的数据存取 |
 
@@ -420,7 +421,7 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
 - **令牌。** 授权码 5 分钟、一次有效。访问令牌 1 小时；刷新令牌从最后一次使用起 90 天，每次使用都换新的一对，
   旧的一对立刻作废。用过的刷新令牌再出现，说明被复制或重放，这个客户端的登录就此结束，用户重新登录。
   所以客户端要在一处串行刷新，丢了刷新的应答就只能重新登录。
-- **调用。** 客户端用完整地址访问站点域名下的 `/api/ai/session`、`/api/ai/chat`（或 `/api/ai/v1/chat/completions`）、`/api/account/me`，
+- **调用。** 客户端用完整地址访问站点域名下的 `/api/ai/session`、`/api/ai/chat`（或 `/api/ai/v1/chat/completions`、`/api/ai/v1/messages`）、`/api/account/me`，
   带 `Authorization: Bearer 访问令牌`，不带 cookie、`Origin` 和 CSRF 值；额度按账号算，和网页登录是同一个账号、
   同一份每日次数。令牌无效时返回 `account_token_invalid`（401），客户端据此刷新，不会被当成匿名访客。
 - **吊销。** 客户端自己退出只结束它自己的令牌。改密码、找回密码、站长"退出所有会话"和停用账号结束全部客户端的令牌。

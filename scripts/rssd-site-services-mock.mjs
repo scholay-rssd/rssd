@@ -49,6 +49,7 @@ export const ERRORS={
  account_reset_code_invalid:[403,'重置码无效或已过期'],account_email_code_invalid:[403,'验证码不正确或已过期'],account_email_codes_off:[403,'本站暂不发送邮件验证码'],account_rate_limited:[429,'操作过于频繁，请稍后再试'],
  account_client_unknown:[400,'这个应用没有在本站登记'],account_grant_invalid:[400,'请重新登录'],account_token_invalid:[401,'登录已过期'],
 };
+const MESSAGES_ERRORS={400:'invalid_request_error',401:'authentication_error',403:'permission_error',404:'not_found_error',413:'request_too_large',429:'rate_limit_error',503:'overloaded_error'};
 class Refusal extends Error{constructor(code){super(ERRORS[code][1]);this.code=code;this.status=ERRORS[code][0];}}
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const text=content=>typeof content==='string'?content:Array.isArray(content)?content.map(part=>typeof part?.text==='string'?part.text:'').join(''):'';
@@ -84,7 +85,8 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   const who=caller(request,visitor),count=used.get(day()+':'+who.subject)||0;
   json(request,response,200,{csrf:visitor?sign('csrf:'+visitor):null,signedIn:Boolean(who.account),day:day(),limit:who.limit,remaining:Math.max(0,who.limit-count),ownKey},headers);
  };
- const chat=async(request,response,raw)=>{
+ // format is 'chat' (OpenAI-compatible) or 'messages'; the Center turns the latter into the former and back.
+ const chat=async(request,response,raw,format='chat')=>{
   // A client with a good token is not a page: no cookie, no CSRF value.
   const client=bearerOf(request),visitor=client?'client:'+client.email:visitorOf(request);
   if(!client&&(!visitor||!equal(request.headers['x-rssd-csrf'],sign('csrf:'+visitor))||origin&&request.headers.origin&&request.headers.origin!==origin))throw new Refusal('ai_session_required');
@@ -109,6 +111,21 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   const model=own?String(body.model||models[0]):typeof body.model==='string'&&body.model.trim()&&body.model.length<=200&&!/[\x00-\x1f\x7f]/.test(body.model)?body.model:'default';
   const answer=`（本地假服务）收到：${question.slice(0,200)||'空白的问题'}。这里是一段固定的回答，用来检查界面的流式显示。`;
   const id='chatcmpl-mock-'+randomBytes(6).toString('hex'),created=Math.floor(now()/1000),usage={prompt_tokens:Math.ceil(raw.length/4),completion_tokens:answer.length,total_tokens:Math.ceil(raw.length/4)+answer.length};
+  if(format==='messages'){
+   const message={id:'msg_mock'+randomBytes(6).toString('hex'),type:'message',role:'assistant',model};
+   const counted={input_tokens:usage.prompt_tokens,output_tokens:usage.completion_tokens};
+   if(!body.stream)return json(request,response,200,{...message,content:[{type:'text',text:answer}],stop_reason:'end_turn',stop_sequence:null,usage:counted});
+   response.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store, no-transform','X-Accel-Buffering':'no',...cors(request)});
+   const event=(type,data={})=>response.write('event: '+type+'\ndata: '+JSON.stringify({type,...data})+'\n\n');
+   event('message_start',{message:{...message,content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:0,output_tokens:0}}});
+   event('content_block_start',{index:0,content_block:{type:'text',text:''}});
+   for(const piece of answer.match(/.{1,4}/gsu)){
+    if(response.destroyed)return;
+    if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+    event('content_block_delta',{index:0,delta:{type:'text_delta',text:piece}});
+   }
+   event('content_block_stop',{index:0});event('message_delta',{delta:{stop_reason:'end_turn',stop_sequence:null},usage:counted});event('message_stop');return response.end();
+  }
   if(!body.stream)return json(request,response,200,{id,object:'chat.completion',created,model,choices:[{index:0,message:{role:'assistant',content:answer},finish_reason:'stop'}],usage});
   response.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store, no-transform','X-Accel-Buffering':'no',...cors(request)});
   const send=value=>response.write('data: '+(typeof value==='string'?value:JSON.stringify(value))+'\n\n');
@@ -285,11 +302,13 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    }
    if(request.method==='GET'&&path==='/api/ai/session')return session(request,response);
    // /api/ai/v1/chat/completions is the same route under the address an OpenAI-style client asks for.
-   if(request.method==='POST'&&(path==='/api/ai/chat'||path==='/api/ai/v1/chat/completions')){
+   // /api/ai/messages (and /api/ai/v1/messages) is the same relay for clients that speak the messages format.
+   const format=['/api/ai/chat','/api/ai/v1/chat/completions'].includes(path)?'chat':['/api/ai/messages','/api/ai/v1/messages'].includes(path)?'messages':null;
+   if(request.method==='POST'&&format){
     const chunks=[];let size=0;
     for await(const part of request){size+=part.length;if(size<=4*1024*1024)chunks.push(part);}
     if(size>4*1024*1024)throw new Refusal('ai_request_too_large');
-    return await chat(request,response,Buffer.concat(chunks));
+    return await chat(request,response,Buffer.concat(chunks),format);
    }
    if(path.startsWith('/api/account/')&&['GET','POST'].includes(request.method)){
     if(account(request,response,path.slice('/api/account/'.length),request.method==='POST'?await read(request):null)!==false)return;
@@ -299,9 +318,10 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
     const query=new URL(request.url,'http://localhost').searchParams,item=mailed.get(query.get('purpose')+':'+String(query.get('email')||'').trim().toLowerCase());
     return item?json(request,response,200,{code:item.code}):json(request,response,404,{error:{code:'not_found',message:'No code was mailed to that address'}});
    }
-   json(request,response,404,{error:{code:'not_found',message:'The mock serves /api/ai/session, /api/ai/chat and the /api/account routes of docs/app-sites.md'}});
+   json(request,response,404,{error:{code:'not_found',message:'The mock serves /api/ai/session, /api/ai/chat, /api/ai/messages and the /api/account routes of docs/app-sites.md'}});
   }catch(error){
    if(response.headersSent)return response.end();
+   if(error instanceof Refusal&&/\/messages$/.test(path))return json(request,response,error.status,{type:'error',error:{type:MESSAGES_ERRORS[error.status]||'api_error',code:error.code,message:error.message}});
    if(error instanceof Refusal)return json(request,response,error.status,{error:{code:error.code,message:error.message}});
    json(request,response,500,{error:{code:'mock_error',message:String(error?.message||error)}});
   }
