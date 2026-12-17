@@ -15,7 +15,7 @@ const claim=(workspaceId,sectionId,extra={})=>({id:'demand-fixture-1',workspaceI
 const block=(id,type,text,extra={})=>({id,type,state:'ready',text,sourceIds:['s1'],...extra});
 const sources=[{id:'s1',title:'Synthetic official notice',url:'https://example.org/notice',summary:'Fixture source',acquiredVia:'web',reviewed:false}];
 const yearNotebook=(overrides={})=>({version:2,kind:'year',title:'合成基金 2027 年申请截止',summary:'合成摘要',skills:[],groups:[],sources,blockNotes:{},internalNotes:{},
- fields:{category:'自然科学基金',start:'2027-03-20',end:null,dateBasis:'申请截止：北京时间 16:00',sourceName:'合成基金委',sourceUrl:'https://example.org/notice',tags:['基金申请']},
+ fields:{category:'自然科学基金',start:'2027-03-20',end:null,dateType:'deadline',time:'16:00',timezone:'Asia/Shanghai',dateBasis:'申请截止，原文写北京时间 16:00',sourceName:'合成基金委',sourceUrl:'https://example.org/notice',tags:['基金申请']},
  blocks:[block('h1','heading','摘要',{level:2}),block('p1','paragraph','合成基金 2027 年度申请于 3 月 20 日截止。'),block('h2','heading','正文',{level:2}),block('p2','paragraph','申请人应在截止前通过系统提交。')],...overrides});
 const historyNotebook=(overrides={})=>({version:2,kind:'history',title:'合成学者发表奠基论文',summary:'合成摘要',skills:[],groups:[],sources,blockNotes:{},internalNotes:{},
  fields:{year:'1922',dateKey:'01-01',domain:'统计学史',eventType:'论文发表',importance:'A',preciseToDay:true},
@@ -55,6 +55,7 @@ test('a calendar result becomes a structured year record that passes the publica
  assert.equal(fields.id,'year:center:demand-fixture-1');assert.equal(fields.category,'自然科学基金');assert.equal(fields.start,'2027-03-20');assert.equal(fields.end,null);
  assert.equal(fields.provenance,'原文资料','a writer never marks its own record as verified');
  assert.equal(fields.sourceUrl,'https://example.org/notice');assert.deepEqual(fields.tags,['基金申请']);
+ assert.equal(fields.dateType,'deadline');assert.equal(fields.time,'16:00');assert.equal(fields.timezone,'Asia/Shanghai');
  const parsed=recordContract.recordFields(edition.metadata.record,edition);
  assert.match(parsed.summary,/3 月 20 日截止/);assert.match(parsed.body,/通过系统提交/);
  const publicMetadata=publication.publicContent({...edition,locale:'zh-CN'}).metadata;
@@ -80,6 +81,10 @@ test('calendar and history columns refuse ordinary articles and incomplete recor
  assert.throws(()=>parseCenterEdition(JSON.stringify(noDate),context('academic','calendar')),/结构化记录/);
  const badCategory=yearNotebook({fields:{...yearNotebook().fields,category:'学术新闻'}});
  assert.throws(()=>parseCenterEdition(JSON.stringify(badCategory),context('academic','calendar')),/结构化记录/);
+ const year=fields=>yearNotebook({fields:{...yearNotebook().fields,...fields}});
+ for(const [fields,problem] of [[{dateType:undefined},/dateType/],[{dateType:'meeting'},/日期类型/],[{timezone:null},/时区/],[{timezone:'CST'},/IANA/],[{time:'4pm'},/HH:MM/],
+  [{dateType:'window'},/结束日期/],[{end:'2027-03-21'},/只有一天/],[{dateType:'observance'},/recurrence/],[{dateBasis:'申请截止'.repeat(30)},/dateBasis/]])
+  assert.throws(()=>parseCenterEdition(JSON.stringify(year(fields)),context('academic','calendar')),problem,JSON.stringify(fields));
  const approximate=historyNotebook({fields:{...historyNotebook().fields,preciseToDay:false}});
  assert.throws(()=>parseCenterEdition(JSON.stringify(approximate),context('academic','history')),/preciseToDay=true/);
  const impossible=historyNotebook({fields:{...historyNotebook().fields,year:'1923',dateKey:'02-29'}});
@@ -167,4 +172,16 @@ test('the device and the Center accept the same English section names',()=>{
   const told=englishRecordHeadings(kind);
   assert(first.includes(told[0])&&second.includes(told[1]),'a writer is told one accepted name for each section');
  }
+});
+
+test('a window, an event and a yearly observance keep their date fields; an older record without them still validates in admin',async()=>{
+ const year=fields=>parseCenterEdition(JSON.stringify(yearNotebook({fields:{...yearNotebook().fields,time:null,timezone:null,...fields}})),context('academic','calendar')).metadata.record.fields;
+ assert.deepEqual((({start,end,dateType})=>({start,end,dateType}))(year({dateType:'window',start:'2027-03-01',end:'2027-03-20'})),{start:'2027-03-01',end:'2027-03-20',dateType:'window'});
+ const observance=year({dateType:'observance',start:'2027-03-14',recurrence:{frequency:'yearly',monthDay:'03-14',leapDay:'skip'}});
+ assert.deepEqual(observance.recurrence,{frequency:'yearly',monthDay:'03-14',leapDay:'skip'});
+ assert.ok(!('time' in observance)&&!('timezone' in observance));
+ const {validate}=await import('../admin/model.mjs');
+ const site={yearCategories:['自然科学基金']};
+ const older=validate('year',{title:'旧记录',category:'自然科学基金',tags:[],start:'2025-08-30',end:'2025-08-31',dateBasis:'标题日期',sourceName:'某校',sourceUrl:'https://example.org/old',provenance:'已核验官网',summary:'旧摘要',body:'旧正文'},{},site);
+ assert.equal(older.dateType,undefined);assert.equal(older.start,'2025-08-30');
 });

@@ -25,6 +25,26 @@ export function day(value) {
   if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==value)fail('日期不存在');
   return value;
 }
+// What a calendar record's start and end are (2026-12-17). event: the days it is held; window: start opens,
+// end closes; deadline and announcement: one day, the start; observance: the same day every year.
+export const yearDateTypes=['event','window','deadline','announcement','observance'];
+// An IANA zone name (Asia/Shanghai, Europe/Berlin, UTC); abbreviations such as CST are ambiguous and refused.
+export function timeZoneName(value){
+  if(typeof value!=='string'||!/^(UTC|[A-Z][A-Za-z_]+(\/[A-Za-z0-9_+-]+)+)$/.test(value))return false;
+  try{new Intl.DateTimeFormat('en',{timeZone:value});return true;}catch{return false;}
+}
+// The optional date fields of a calendar record; older records have none of them.
+export function yearDateFields(input,start,end){
+  const dateType=input.dateType||null,time=input.time||null,timezone=input.timezone||null;
+  if(dateType&&!yearDateTypes.includes(dateType))fail('日期类型应为 event、window、deadline、announcement、observance 之一');
+  if(time&&(typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)))fail('时刻格式应为 HH:MM（24 小时制）');
+  if(timezone&&!timeZoneName(timezone))fail('时区应为 IANA 时区名，例如 Asia/Shanghai');
+  if(time&&!timezone)fail('写了时刻就要写时区');
+  if(dateType==='observance'&&!input.recurrence)fail('每年同一天的纪念日要写年度惯例 recurrence');
+  if(dateType==='window'&&!end)fail('开放期要写结束日期');
+  if(['deadline','announcement','observance'].includes(dateType)&&end&&end!==start)fail('截止日、公布日和纪念日只有一天，结束日期留空');
+  return {...(dateType?{dateType}:{}),...(time?{time}:{}),...(timezone?{timezone}:{})};
+}
 export function annualRule(rule,start){if(!rule||rule.frequency!=='yearly'||rule.monthDay!==start.slice(5)||!['skip','feb28'].includes(rule.leapDay||'skip'))fail('年度惯例须提供与开始日期一致的月日和有效闰日规则');return {frequency:'yearly',monthDay:rule.monthDay,leapDay:rule.leapDay||'skip'};}
 export function validate(kind,input,previous=null,site=SITE) {
   if(!Object.hasOwn(kinds,kind)||!input||Array.isArray(input)||typeof input!=='object')fail('内容类型错误');
@@ -46,7 +66,8 @@ export function validate(kind,input,previous=null,site=SITE) {
     const provenance=optional('provenance',40)||'原文资料';
     if(!['原文资料','已核验官网','已核验','来源待核验','待核验'].includes(provenance))fail('核验状态无效');
     if(!Array.isArray(input.tags)||input.tags.length>30)fail('标签格式错误');
-    return withMedia({id:previous?.id||'year:editor:'+randomUUID(),title,category:input.category,tags:[...new Set(input.tags.map(x=>plain(x,80)).filter(Boolean))],start,end,...(input.recurrence?{recurrence:annualRule(input.recurrence,start)}:{}),dateBasis:required('dateBasis',500),summary:required('summary',4000),body:optional('body',32000),bodyTruncated:Boolean(input.bodyTruncated),sourceName:required('sourceName',300),sourceUrl:url(input.sourceUrl,true),provenance,reviewedAt:['已核验官网','已核验'].includes(provenance)?(input.reviewedAt||new Date().toISOString()):null});
+    const dates=yearDateFields(input,start,end);
+    return withMedia({id:previous?.id||'year:editor:'+randomUUID(),title,category:input.category,tags:[...new Set(input.tags.map(x=>plain(x,80)).filter(Boolean))],start,end,...(input.recurrence?{recurrence:annualRule(input.recurrence,start)}:{}),...dates,dateBasis:required('dateBasis',500),summary:required('summary',4000),body:optional('body',32000),bodyTruncated:Boolean(input.bodyTruncated),sourceName:required('sourceName',300),sourceUrl:url(input.sourceUrl,true),provenance,reviewedAt:['已核验官网','已核验'].includes(provenance)?(input.reviewedAt||new Date().toISOString()):null});
   }
   if(kind==='history') {
     if(!/^\d{2}-\d{2}$/.test(input.dateKey||''))fail('历史日期格式应为 MM-DD');
