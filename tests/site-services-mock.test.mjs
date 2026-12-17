@@ -17,13 +17,13 @@ const failure=async(response,code)=>{assert.equal(response.status,ERRORS[code][0
 
 test('the mock opens a session and streams an OpenAI-style answer with a usage block',async t=>{
  const {base,open}=await start(t,{models:['fast','deep']}),b=await open();
- assert.deepEqual({...b.session,csrf:undefined,day:undefined},{csrf:undefined,day:undefined,signedIn:false,limit:3,remaining:3,models:['fast','deep'],defaultModel:'fast',ownKey:false});
+ assert.deepEqual({...b.session,csrf:undefined,day:undefined},{csrf:undefined,day:undefined,signedIn:false,limit:3,remaining:3,ownKey:false});
  const answer=await b.ask('今日宜忌',{model:'someone-elses'});
  assert.equal(answer.status,200);assert.equal(answer.headers.get('content-type'),'text/event-stream');assert.equal(answer.headers.get('cache-control'),'no-store, no-transform');
  const events=(await answer.text()).split('\n\n').filter(Boolean).map(line=>line.replace(/^data: /,''));
  assert.equal(events.at(-1),'[DONE]');
  const chunks=events.slice(0,-1).map(event=>JSON.parse(event)),said=chunks.map(chunk=>chunk.choices[0]?.delta?.content||'').join('');
- assert.match(said,/今日宜忌/);assert.equal(chunks[0].model,'fast');assert(chunks.length>4);
+ assert.match(said,/今日宜忌/);assert.equal(chunks[0].model,'someone-elses','the answer names the caller\'s model, not the site\'s');assert(chunks.length>4);
  assert.equal(chunks.at(-1).usage.completion_tokens,said.length);assert.equal(chunks.at(-2).choices[0].finish_reason,'stop');
  // The same visitor keeps its cookie and sees what is left.
  const again=await fetch(base+'/api/ai/session',{headers:{cookie:b.cookie}});assert.equal(again.headers.get('set-cookie'),null);assert.equal((await again.json()).remaining,2);
@@ -145,7 +145,7 @@ test('the mock signs a client in with PKCE and serves it by its token',async t=>
  assert.deepEqual(await (await fetch(base+'/api/account/me',{headers:bearer(tokens.accessToken)})).json(),{account:{email:'reader@mail.example'},client:{id:'ime'}});
  // The AI routes take the token in place of the cookie and the CSRF value, against the signed-in allowance.
  const session=await fetch(base+'/api/ai/session',{headers:bearer(tokens.accessToken)});
- assert.equal(session.headers.get('set-cookie'),null);assert.deepEqual({...(await session.json()),day:0,models:0,defaultModel:0,ownKey:0},{csrf:null,signedIn:true,day:0,limit:2,remaining:2,models:0,defaultModel:0,ownKey:0});
+ assert.equal(session.headers.get('set-cookie'),null);assert.deepEqual({...(await session.json()),day:0,ownKey:0},{csrf:null,signedIn:true,day:0,limit:2,remaining:2,ownKey:0});
  const ask=access=>fetch(base+'/api/ai/chat',{method:'POST',headers:bearer(access),body:JSON.stringify({messages:[{role:'user',content:'问'}]})});
  assert.equal((await ask(tokens.accessToken)).status,200);assert.equal((await ask(tokens.accessToken)).status,200);await failure(await ask(tokens.accessToken),'ai_daily_limit');
  await failure(await ask('rssd_at_'+'x'.repeat(43)),'account_token_invalid');
