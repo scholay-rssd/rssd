@@ -42,7 +42,7 @@ export function adaptPublishedSnapshot(snapshot,site){
    const cards=validateCardSet(x.cards,{type});if(cards)record.cards=cards;
   }
   const views=articleViewsFromMarkdown(record.bodyMarkdown);if(views)record.views=views;
-  if(type==='event')record.event=x.kind==='history'?{mode:'historical',year:x.year,monthDay:x.dateKey}:{mode:x.recurrence?.frequency==='yearly'?'annual':'scheduled',start:x.start,...(x.end?{end:x.end}:{}),...(x.dateBasis?{dateBasis:x.dateBasis}:{}),recurrence:x.recurrence||null};
+  if(type==='event')record.event=x.kind==='history'?{mode:'historical',year:x.year,monthDay:x.dateKey}:{mode:x.recurrence?.frequency==='yearly'?'annual':'scheduled',start:x.start,...(x.end?{end:x.end}:{}),...(x.dateType?{dateType:x.dateType}:{}),...(x.time?{time:x.time}:{}),...(x.timezone?{timezone:x.timezone}:{}),...(x.dateBasis?{dateBasis:x.dateBasis}:{}),recurrence:x.recurrence||null};
   return record;
  });
  return validatePublishedContent({version:CONTENT_VERSION,siteId:site.id,timezone:site.timezone,collections,records});

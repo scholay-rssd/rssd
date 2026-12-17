@@ -10,6 +10,8 @@ export function eventMatches(event,iso,mode){
   if(mode==='history')return event?.mode==='historical'&&event.monthDay===iso.slice(5);
   if(event?.mode==='annual')return annualDate(event,Number(iso.slice(0,4)))===iso;
   if(event?.mode!=='scheduled'||!validDate(event.start))return false;
-  const end=String(event.dateBasis||'').includes('发布日期')?event.start:event.end||event.start;
+  // An announcement is one day. Records written before dateType (2026-12-17) said so only in dateBasis.
+  const oneDay=event.dateType==='announcement'||(!event.dateType&&String(event.dateBasis||'').includes('发布日期'));
+  const end=oneDay?event.start:event.end||event.start;
   return iso>=event.start&&iso<=end;
 }
