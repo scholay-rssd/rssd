@@ -82,7 +82,7 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   let visitor=visitorOf(request),headers={};const client=Boolean(bearerOf(request));
   if(!visitor&&!client){visitor=randomBytes(24).toString('hex');headers['Set-Cookie']=`${COOKIE}=${visitor}.${sign('cookie:'+visitor)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`;}
   const who=caller(request,visitor),count=used.get(day()+':'+who.subject)||0;
-  json(request,response,200,{csrf:visitor?sign('csrf:'+visitor):null,signedIn:Boolean(who.account),day:day(),limit:who.limit,remaining:Math.max(0,who.limit-count),models,defaultModel:models[0],ownKey},headers);
+  json(request,response,200,{csrf:visitor?sign('csrf:'+visitor):null,signedIn:Boolean(who.account),day:day(),limit:who.limit,remaining:Math.max(0,who.limit-count),ownKey},headers);
  };
  const chat=async(request,response,raw)=>{
   // A client with a good token is not a page: no cookie, no CSRF value.
@@ -105,7 +105,8 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    if(count>=who.limit)throw new Refusal('ai_daily_limit');
    used.set(key,count+1);
   }
-  const model=own?String(body.model||models[0]):models.includes(body.model)?body.model:models[0];
+  // Like the Center, a paid answer names the model the caller asked for, never the site's.
+  const model=own?String(body.model||models[0]):typeof body.model==='string'&&body.model.trim()&&body.model.length<=200&&!/[\x00-\x1f\x7f]/.test(body.model)?body.model:'default';
   const answer=`（本地假服务）收到：${question.slice(0,200)||'空白的问题'}。这里是一段固定的回答，用来检查界面的流式显示。`;
   const id='chatcmpl-mock-'+randomBytes(6).toString('hex'),created=Math.floor(now()/1000),usage={prompt_tokens:Math.ceil(raw.length/4),completion_tokens:answer.length,total_tokens:Math.ceil(raw.length/4)+answer.length};
   if(!body.stream)return json(request,response,200,{id,object:'chat.completion',created,model,choices:[{index:0,message:{role:'assistant',content:answer},finish_reason:'stop'}],usage});

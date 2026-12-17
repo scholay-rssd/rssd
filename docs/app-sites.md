@@ -90,7 +90,7 @@ rssd 还能承载**功能站点**：站点上挂着可以用的应用，应用�
 
 | 站点路径 | 转发到 Center | 用途 |
 | --- | --- | --- |
-| `GET /api/ai/session` | `/api/rssd/public/v1/sites/SITE/ai/session` | 取访客身份、剩余额度、可用模型 |
+| `GET /api/ai/session` | `/api/rssd/public/v1/sites/SITE/ai/session` | 取访客身份、剩余额度。不列出本站用哪些模型 |
 | `POST /api/ai/chat` | `/api/rssd/public/v1/sites/SITE/ai/chat` | 对话，流式返回 |
 | `POST /api/ai/v1/chat/completions` | 同上 | 同一个对话接口。给按 OpenAI 地址规则请求的客户端用（基地址填 `站点/api/ai/v1`），只有接了这类客户端的站点才需要转发 |
 | `/api/account/*` | `/api/rssd/public/v1/sites/SITE/account/*` | 注册、登录、退出、找回密码、客户端令牌 |
