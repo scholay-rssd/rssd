@@ -230,3 +230,16 @@ test('with --email-codes the mock prints a code instead of mailing it, and regis
  const plain=await start(t),visitor=await plain.open();
  await failure(await fetch(plain.base+'/api/account/email-code',{method:'POST',headers:visitor.headers,body:JSON.stringify({email:'reader@mail.example',purpose:'register'})}),'account_email_codes_off');
 });
+
+test('the mock answers the messages format the way the Center turns it',async t=>{
+ const {base,open}=await start(t,{models:['fast'],daily:3}),b=await open();
+ const ask=(extra={},path='/api/ai/v1/messages')=>fetch(base+path,{method:'POST',headers:b.headers,body:JSON.stringify({model:'xsime-ai',max_tokens:200,system:'只回文字',messages:[{role:'user',content:[{type:'text',text:'今日宜忌'}]}],stream:true,...extra})});
+ const answer=await ask();assert.equal(answer.status,200);assert.match(answer.headers.get('content-type'),/^text\/event-stream/);
+ const events=(await answer.text()).split('\n\n').filter(Boolean).map(block=>{const [head,data]=block.split('\n');const value=JSON.parse(data.slice(6));assert.equal(head,'event: '+value.type);return value;});
+ assert.deepEqual([events[0].type,events[1].type,events.at(-3).type,events.at(-2).type,events.at(-1).type],['message_start','content_block_start','content_block_stop','message_delta','message_stop']);
+ assert.equal(events[0].message.model,'xsime-ai');assert.match(events.filter(event=>event.delta?.type==='text_delta').map(event=>event.delta.text).join(''),/今日宜忌/);
+ const whole=await (await ask({stream:false},'/api/ai/messages')).json();
+ assert.equal(whole.type,'message');assert.equal(whole.model,'xsime-ai');assert.match(whole.content[0].text,/今日宜忌/);assert.equal(whole.stop_reason,'end_turn');
+ const refused=await ask({messages:[{role:'user',content:'/fail ai_daily_limit'}]});
+ assert.equal(refused.status,429);assert.deepEqual(await refused.json(),{type:'error',error:{type:'rate_limit_error',code:'ai_daily_limit',message:ERRORS.ai_daily_limit[1]}});
+});
