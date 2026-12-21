@@ -276,12 +276,28 @@ export function centerWritingPrompt({claim,locale,source,writingPolicy,writingSk
   outputForRecordKind(imagePlan?CENTER_IMAGE_PLAN_OUTPUT:writingSkills.defaults?.baseline.delivery?.format==='notebook-v2-flat'?NOTEBOOK_V2_FLAT_OUTPUT:CENTER_NOTEBOOK_OUTPUT,centerRecordContext({claim,source,writingSkills}).recordKind,{workspaceId:claim.workspaceId}),
  ].join('\n\n');
 }
-export async function produceCenterEdition({claim,locale,workId,source,directory,home,agentId,origin,pictures=null,expectedModel,signal,onEvent=()=>{},voice,writingSkillScope,imagePlanRequired=false,verifiedSourcePrompt,verifiedSourceSnapshotHash,verifiedSourceSelectionHash,verifiedSourceBindingHash,imageTranslationInstructions,verifiedBibliographyInstructions,handshakeOnly=false,writingPolicy={version:ARTICLE_WRITING_POLICY,instructions:ARTICLE_WRITING_INSTRUCTIONS}},{registry=new AgentRegistry(),timeoutMs=30*60000,pilotEnvironment=pilotCodexEnvironment,skillSnapshot=centerSkillSnapshot,imageStage}={}){
+// The second language of the same session (`followUp`): the writer still has the rules, the sources it read and its
+// own final article, so none of them is sent again.
+export function followUpPrompt({locale,source,recordKind,workspaceId,writingSkills}){
+ return [
+  '上一条回复的文章已经通过交稿检查，定稿了，不要再改。现在在本会话里写同一篇作品的 '+locale+' 版：本次回复只输出 '+locale+' 一种语言的完整正文和摘要，前面“只生成一种语言”的要求改为针对 '+locale+'。',
+  '以刚才定稿的文章和写它时读过的来源为依据，像直接用这种语言写给读者那样行文，不逐句对译；前面的写作规则、栏目规则和交稿格式继续适用。事实、数字、结论、条件和不确定的地方须与定稿一致，不增加定稿没有的事实，也不漏掉内容；不需要重新检索。',
+  '沿用定稿的行 id 和顺序、sources 及其编号、sourceIds、image 块的图片地址和 caption.targetId；标题、正文、图片的 alt、图注和摘要用 '+locale+' 写。代码、公式和命令不变，代码里的注释要翻译。界面上的按钮和菜单名保留界面显示的原文，首次出现时在括号里说明意思。',
+  ...[centerRecordEditionInstructions(source,locale)].filter(Boolean),
+  ...(/^en(?:-|$)/i.test(String(locale||''))?[CENTER_ENGLISH_CAPTION_INSTRUCTIONS]:[]),
+  outputForRecordKind(writingSkills.defaults?.baseline.delivery?.format==='notebook-v2-flat'?NOTEBOOK_V2_FLAT_OUTPUT:CENTER_NOTEBOOK_OUTPUT,recordKind,{workspaceId}),
+ ].join('\n\n');
+}
+// followUp {locale,onEdition}: once the article is accepted, the same session writes it in a second language, which
+// goes to onEdition(edition). The first edition is returned whatever becomes of the second: when that fails, the
+// caller gets a follow_up_failed event and may still order the language on its own, as before.
+export async function produceCenterEdition({claim,locale,workId,source,directory,home,agentId,origin,pictures=null,expectedModel,signal,onEvent=()=>{},voice,writingSkillScope,imagePlanRequired=false,verifiedSourcePrompt,verifiedSourceSnapshotHash,verifiedSourceSelectionHash,verifiedSourceBindingHash,imageTranslationInstructions,verifiedBibliographyInstructions,handshakeOnly=false,followUp=null,writingPolicy={version:ARTICLE_WRITING_POLICY,instructions:ARTICLE_WRITING_INSTRUCTIONS}},{registry=new AgentRegistry(),timeoutMs=30*60000,pilotEnvironment=pilotCodexEnvironment,skillSnapshot=centerSkillSnapshot,imageStage}={}){
   if(expectedModel&&(expectedModel!=='gpt-6.1-terra'||agentId!=='codex'))throw Error('自动试点需要 Codex 和 gpt-6.1-terra');
   if([verifiedSourcePrompt,verifiedSourceSnapshotHash,verifiedSourceSelectionHash,verifiedSourceBindingHash].some(x=>x!==undefined)&&(typeof verifiedSourcePrompt!=='string'||!verifiedSourcePrompt||![verifiedSourceSnapshotHash,verifiedSourceSelectionHash,verifiedSourceBindingHash].every(x=>/^[a-f0-9]{64}$/.test(x||''))))throw Error('来源快照或正文材料无效');
   const writingSkills=await skillSnapshot({claim,directory,writingPolicy,writingSkillScope,origin});
   const recordContext=centerRecordContext({claim,source,writingSkills});
   const imagePlan=imagePlanRequired===true;
+  if(followUp&&(imagePlan||source||!followUp.locale||followUp.locale===locale||typeof followUp.onEdition!=='function'))throw Error('同一会话写第二种语言只用于原创写作，且须是另一种语言');
   if(imagePlan&&(!imageStage||typeof imageStage.prepare!=='function'||typeof imageStage.origin!=='string'))throw Object.assign(Error('所需配图服务尚未配置，原任务保持待处理'),{code:'image_pending'});
   async function completeImagePlan(plan){
     signal?.throwIfAborted();
@@ -328,7 +344,7 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
   }
   const child=spawn(launch.command,launch.args,{cwd:directory,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
   // `frozen` stops later chunks from changing the output of a turn that ended early (TURN_END_CODES).
-  const pending=new Map();let sequence=0,sessionId,output='',frozen=false,closed=false,terminalError=null,phase='spawn',exitCode=null,exitSignal=null,stderr='',stdoutBytes=0,refusedTools=[];
+  const pending=new Map();let sequence=0,sessionId,output='',outputLocale=locale,frozen=false,closed=false,terminalError=null,phase='spawn',exitCode=null,exitSignal=null,stderr='',stdoutBytes=0,refusedTools=[];
   const diagnostics=()=>({phase,exitCode,signal:exitSignal,stdoutBytes,stderr:redactAcpText(stderr)});
   const processExitError=spawnError=>{
     const error=Error(formatAcpProcessExit({...diagnostics(),spawnError:spawnError?.message}));
@@ -433,63 +449,85 @@ export async function produceCenterEdition({claim,locale,workId,source,directory
     phase='session/prompt';
     const prompt=centerWritingPrompt({claim,locale,source,writingPolicy,writingSkills,imagePlan,verifiedSourcePrompt,imageTranslationInstructions,verifiedBibliographyInstructions,persona,orderMaterials});
     await writeFile(join(directory,locale+'.prompt.txt'),prompt,{mode:0o600});
-    const edition={source,locale,sectionId:claim.sectionId,topicSignature:topicSignature(claim),origin,workspaceId:claim.workspaceId,...recordContext,strictRegisteredImages:claim.kind==='translate',extraMediaIds:orderMaterials?orderMaterials.receipt.pages.flatMap(page=>page.images.map(image=>image.id)):[]};
-    // With `pictures` (the worker's), the device also fetches each public picture of the output now, the way the
-    // import will: one its host refuses for good is a finding like any other, and the import reuses the rest.
-    const check=async text=>{
-      const problems=centerOutputProblems(text,writingSkills.defaults,edition);
-      if(problems.notebook&&pictures)problems.issues.push(...await pictures.check(problems.notebook));
-      return problems;
-    },findings=p=>[...p.issues,...p.structure];
-    // A writing or repair turn that ends early (TURN_END_CODES) keeps the output as it stood; the agent is told to stop.
-    let cut=null;
-    const answer=async text=>{
-      try{return await promptTurn(text);}
-      catch(error){
-        if(imagePlan||!TURN_END_CODES.includes(error.code))throw error;
-        cut=error;frozen=true;send({jsonrpc:'2.0',method:'session/cancel',params:{sessionId}});
-        return {stopReason:null};
-      }
-    };
-    const result=await answer(prompt);
-    phase='complete';
-    if(result.stopReason==='cancelled')throw stopped();
-    // Each refused attempt is kept beside the final output as <locale>.agent-output.attempt-<n>.txt.
-    let problems=imagePlan?null:await check(output),parsedOnce=Boolean(problems?.parsed);
-    for(let turn=1;!cut&&problems&&findings(problems).length&&turn<=DELIVERY_REPAIR_TURNS;turn++){
-      await writeFile(join(directory,locale+'.agent-output.attempt-'+turn+'.txt'),output,{mode:0o600});
-      onEvent({type:'delivery_repair',locale,turn,issues:findings(problems)});
-      phase='session/repair';const repair=deliveryRepairPrompt({issues:findings(problems),notebook:problems.notebook,locale,source,images:writingSkills.defaults?.images});output='';
-      const reply=await answer(repair);
+    // One language of the article: its prompt, the repair turns, the signature and the evidence.
+    const compose=async({locale,source,context,prompt,runId,startedAt})=>{
+      const edition={source,locale,sectionId:claim.sectionId,topicSignature:topicSignature(claim),origin,workspaceId:claim.workspaceId,...context,strictRegisteredImages:claim.kind==='translate',extraMediaIds:orderMaterials?orderMaterials.receipt.pages.flatMap(page=>page.images.map(image=>image.id)):[]};
+      // With `pictures` (the worker's), the device also fetches each public picture of the output now, the way the
+      // import will: one its host refuses for good is a finding like any other, and the import reuses the rest.
+      const check=async text=>{
+        const problems=centerOutputProblems(text,writingSkills.defaults,edition);
+        if(problems.notebook&&pictures)problems.issues.push(...await pictures.check(problems.notebook,locale));
+        return problems;
+      },findings=p=>[...p.issues,...p.structure];
+      // A writing or repair turn that ends early (TURN_END_CODES) keeps the output as it stood; the agent is told to stop.
+      let cut=null;
+      const answer=async text=>{
+        try{return await promptTurn(text);}
+        catch(error){
+          if(imagePlan||!TURN_END_CODES.includes(error.code))throw error;
+          cut=error;frozen=true;send({jsonrpc:'2.0',method:'session/cancel',params:{sessionId}});
+          return {stopReason:null};
+        }
+      };
+      const result=await answer(prompt);
       phase='complete';
-      if(reply.stopReason==='cancelled')throw stopped();
-      problems=await check(output);parsedOnce||=problems.parsed;
-    }
-    if(cut){
-      if(findings(problems).length)throw cut;
-      onEvent({type:'turn_ended_early',locale,turnEnd:cut.code});
-    }
-    const signature={runId,agentId,agentName:launch.agent?.name||agentId,startedAt,completedAt:new Date().toISOString(),action:claim.kind||'write',status:'completed',modelId,modelName,writingSkillSnapshotHash:writingSkills.snapshotHash,writingSkills:writingSkills.skills.map(({id,version,contentHash})=>({id,version,contentHash})),...(writingSkills.defaults?{writingDefaults:{version:writingSkills.defaults.baseline.version,baselineHash:writingSkills.defaults.baselineHash,catalogHash:writingSkills.defaults.baseline.catalogHash,sourceCommit:writingSkills.defaults.baseline.source.commit,adjustmentHash:defaults.hash(writingSkills.defaults.adjustment),adjustmentOrigin:writingSkills.defaults.adjustment.origin,...(writingSkills.defaults.adjustment.images?{imageAdjustment:writingSkills.defaults.adjustment.images}:{}),...(writingSkills.defaults.adjustment.bodyLength?{bodyLengthAdjustment:writingSkills.defaults.adjustment.bodyLength}:{})}}:{})};
-    await writeFile(join(directory,locale+'.agent-output.txt'),output,{mode:0o600});
-    if(!imagePlan){
-      // Generation evidence is recorded for an output that parses and meets the frozen delivery rules, and for one
-      // that never parsed in this session. An output that still breaks the rules, or that a repair turn left
-      // unparseable, gets none. --resume uses an output only through its evidence, and sets aside one it cannot use
-      // (rssd#196, docs/writing-defaults.md). After a turn that ended early, only an output that passed every check
-      // gets here.
-      if(problems.issues.length&&parsedOnce)throw Object.assign(Error(problems.issues.join('；')),{code:'writing_delivery_incomplete'});
-      if(origin&&claim?.workspaceId){
-        const {persistGenerationEvidence}=await import('../../../scripts/rssd-center-generation-evidence.mjs');
-        await persistGenerationEvidence({directory,locale,sectionId:claim.sectionId,origin,workspaceId:claim.workspaceId,output,signature,source,agentId,demandId:claim.id,generation:claim.generation,workerId:claim.workerId||claim.payload?.storeOnlyWorkerId,...(cut?{turnEnd:cut.code}:{})});
+      if(result.stopReason==='cancelled')throw stopped();
+      // Each refused attempt is kept beside the final output as <locale>.agent-output.attempt-<n>.txt.
+      let problems=imagePlan?null:await check(output),parsedOnce=Boolean(problems?.parsed);
+      for(let turn=1;!cut&&problems&&findings(problems).length&&turn<=DELIVERY_REPAIR_TURNS;turn++){
+        await writeFile(join(directory,locale+'.agent-output.attempt-'+turn+'.txt'),output,{mode:0o600});
+        onEvent({type:'delivery_repair',locale,turn,issues:findings(problems)});
+        phase='session/repair';const repair=deliveryRepairPrompt({issues:findings(problems),notebook:problems.notebook,locale,source,images:writingSkills.defaults?.images});output='';
+        const reply=await answer(repair);
+        phase='complete';
+        if(reply.stopReason==='cancelled')throw stopped();
+        problems=await check(output);parsedOnce||=problems.parsed;
       }
-      return parseCenterEdition(output,{...edition,signature});
+      if(cut){
+        if(findings(problems).length)throw cut;
+        onEvent({type:'turn_ended_early',locale,turnEnd:cut.code});
+      }
+      const signature={runId,agentId,agentName:launch.agent?.name||agentId,startedAt,completedAt:new Date().toISOString(),action:claim.kind||'write',status:'completed',modelId,modelName,writingSkillSnapshotHash:writingSkills.snapshotHash,writingSkills:writingSkills.skills.map(({id,version,contentHash})=>({id,version,contentHash})),...(writingSkills.defaults?{writingDefaults:{version:writingSkills.defaults.baseline.version,baselineHash:writingSkills.defaults.baselineHash,catalogHash:writingSkills.defaults.baseline.catalogHash,sourceCommit:writingSkills.defaults.baseline.source.commit,adjustmentHash:defaults.hash(writingSkills.defaults.adjustment),adjustmentOrigin:writingSkills.defaults.adjustment.origin,...(writingSkills.defaults.adjustment.images?{imageAdjustment:writingSkills.defaults.adjustment.images}:{}),...(writingSkills.defaults.adjustment.bodyLength?{bodyLengthAdjustment:writingSkills.defaults.adjustment.bodyLength}:{})}}:{})};
+      await writeFile(join(directory,locale+'.agent-output.txt'),output,{mode:0o600});
+      if(!imagePlan){
+        // Generation evidence is recorded for an output that parses and meets the frozen delivery rules, and for one
+        // that never parsed in this session. An output that still breaks the rules, or that a repair turn left
+        // unparseable, gets none. --resume uses an output only through its evidence, and sets aside one it cannot use
+        // (rssd#196, docs/writing-defaults.md). After a turn that ended early, only an output that passed every check
+        // gets here.
+        if(problems.issues.length&&parsedOnce)throw Object.assign(Error(problems.issues.join('；')),{code:'writing_delivery_incomplete'});
+        if(origin&&claim?.workspaceId){
+          const {persistGenerationEvidence}=await import('../../../scripts/rssd-center-generation-evidence.mjs');
+          await persistGenerationEvidence({directory,locale,sectionId:claim.sectionId,origin,workspaceId:claim.workspaceId,output,signature,source,agentId,demandId:claim.id,generation:claim.generation,workerId:claim.workerId||claim.payload?.storeOnlyWorkerId,...(cut?{turnEnd:cut.code}:{})});
+        }
+        return {edition:parseCenterEdition(output,{...edition,signature}),cut};
+      }
+      return {signature};
+    };
+    const first=await compose({locale,source,context:recordContext,prompt,runId,startedAt});
+    if(!imagePlan){
+      // A turn that ended early also ended the session.
+      if(followUp&&first.cut)onEvent({type:'follow_up_failed',locale:followUp.locale,error:'第一种语言的会话已提前结束'});
+      else if(followUp)try{
+        const second={payload:first.edition},context=centerRecordContext({claim,source:second,writingSkills});
+        const ask=followUpPrompt({locale:followUp.locale,source:second,recordKind:context.recordKind,workspaceId:claim.workspaceId,writingSkills});
+        await writeFile(join(directory,followUp.locale+'.prompt.txt'),ask,{mode:0o600});
+        output='';outputLocale=followUp.locale;phase='session/follow-up';
+        const next=await compose({locale:followUp.locale,source:second,context,prompt:ask,runId:randomUUID(),startedAt:new Date().toISOString()});
+        await followUp.onEdition(next.edition);
+      }catch(error){
+        if(signal?.aborted)throw error;
+        onEvent({type:'follow_up_failed',locale:followUp.locale,error:String(error?.message||error)});
+      }
+      return first.edition;
     }
+    const {signature}=first;
     // Preserve the original model output before any image/provider operation.
     const draft=parseCenterResult(output),binding={signature,sectionId:claim.sectionId,sourceHash:protocol.hash(source||null),writingSkillSnapshotHash:writingSkills.snapshotHash,...(verifiedSourceSnapshotHash?{verifiedSourceSnapshotHash,verifiedSourceSelectionHash,verifiedSourceBindingHash}:{})};
     const plan=await freezeImagePlan({directory,claimId:claim.id,generation:claim.generation,workId,locale,result:draft,binding});
     return await completeImagePlan(plan);
   }finally{
-    await writeFile(join(directory,locale+'.agent-output.txt'),output,{mode:0o600});
+    await writeFile(join(directory,outputLocale+'.agent-output.txt'),output,{mode:0o600});
     signal?.removeEventListener('abort',cancel);lines.close();child.stdin.end();
     if(!closed)child.kill();fail(Error('会话已结束'));
   }
