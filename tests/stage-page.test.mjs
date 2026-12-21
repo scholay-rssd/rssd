@@ -34,3 +34,30 @@ test('a page scene needs a path, a title and at least one shot',async()=>{
  await writeFile(join(dir,'scenario.json'),JSON.stringify({page:{path:'https://evil.example/',title:'x',shots:[{anchor:'a'}]}}));
  await assert.rejects(readScene(dir),/路径/);
 });
+
+test('a local front end build serves its files and app routes, never outside its folder',async()=>{
+ const {localFrontend,frontendFile}=await import('../desktop/scripts/agent/resources/stage.mjs');
+ assert.equal(await localFrontend({}),null);
+ const root=await mkdtemp(join(tmpdir(),'stage-frontend-'));
+ await assert.rejects(localFrontend({RSSD_STAGE_FRONTEND:root}),/index\.html/);
+ await mkdir(join(root,'assets'));
+ await writeFile(join(root,'index.html'),'<title>__TITLE_PREFIX__Scholay</title><link href="__SITE_URL__/x">__CLARITY_ID__');
+ await writeFile(join(root,'assets','app.js'),'ok');
+ await writeFile(join(root,'rssd-frontend.json'),JSON.stringify({commit:'3d441fed6'}));
+ const frontend=await localFrontend({RSSD_STAGE_FRONTEND:root});
+ assert.equal(frontend.commit,'3d441fed6');
+ const js=await frontendFile(frontend,'/assets/app.js');
+ assert.equal(js.status,200);assert.equal(js.contentType,'text/javascript');assert.equal(String(js.body),'ok');
+ const route=await frontendFile(frontend,'/claw/demo-session');
+ assert.equal(route.status,200);assert.equal(route.body,'<title>Scholay</title><link href="https://www.scholay.com/x">');
+ assert.equal((await frontendFile(frontend,'/assets/missing.js')).status,404);
+ assert.equal((await frontendFile(frontend,'/%2e%2e/%2e%2e/etc/passwd.txt')).status,404);
+});
+
+test('with a local front end, public reads are not fetched from the live site',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'stage-page-'));
+ const session={sessionId:'demo-1',title:'t',messages:[{type:'user',content:[{type:'text',text:'q'}]}]};
+ const answer=sceneApi({session,name:'d',dir,api:[],fetchPublic:async()=>null});
+ assert.equal(await answer({method:'GET',url:new URL('https://www.scholay.com/api/v1/config/site')}),null);
+ assert.equal(await answer({method:'GET',url:new URL('https://www.scholay.com/api/v1/user/models')}),null);
+});

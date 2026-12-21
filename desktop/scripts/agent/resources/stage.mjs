@@ -1,5 +1,6 @@
-// Interface demonstrations: a scripted 科研助手 conversation shown in the live
-// Scholay frontend. The page's own code and styles load from www.scholay.com;
+// Interface demonstrations: a scripted 科研助手 conversation shown in the
+// Scholay frontend. The page's own code and styles load from www.scholay.com,
+// or from this device's own build of the Scholay front end (localFrontend below);
 // every /api call is answered on this device from the scene, the agent socket
 // is accepted locally, and third-party requests are aborted. Nothing reaches the
 // Scholay backend except anonymous reads of public configuration (model list,
@@ -13,7 +14,7 @@
 // the scene's cover-<file> images. Such a scene needs no session.
 import {createHash} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
-import {join,extname,basename} from 'node:path';
+import {join,extname,basename,resolve,sep} from 'node:path';
 import {RENDER_VIEWPORT} from './web.mjs';
 
 const ORIGIN='https://www.scholay.com',COVERS='https://journal.scholay.com';
@@ -23,6 +24,36 @@ const SCENE_NAME=/^[a-z0-9][a-z0-9-]{1,63}$/;
 const PUBLIC_READS=[/^\/config\//,/^\/public\//,/^\/invite\/campaign$/];
 const IMAGE_TYPES={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.webp':'image/webp'};
 const MAX_MESSAGES=40;
+const FILE_TYPES={...IMAGE_TYPES,'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.ico':'image/x-icon','.txt':'text/plain','.wasm':'application/wasm','.map':'application/json','.bcmap':'application/octet-stream','.xml':'application/xml','.webmanifest':'application/manifest+json'};
+
+// A device may stage scenes on its own build of the Scholay front end instead of the
+// live site. RSSD_STAGE_FRONTEND names the build folder (the `dist` of a Vite build);
+// an optional rssd-frontend.json beside index.html says which commit it was built from.
+// The page keeps the www.scholay.com address, so the app behaves as it does there,
+// but its files come from that folder and nothing reaches the Scholay servers:
+// public reads (site settings, model list) must then be recorded in the scene.
+export async function localFrontend(env=process.env){
+ const dir=String(env.RSSD_STAGE_FRONTEND||'').trim();
+ if(!dir)return null;
+ const root=resolve(dir);
+ if(!(await stat(join(root,'index.html')).catch(()=>null))?.isFile())throw Error('RSSD_STAGE_FRONTEND 指向的目录没有 index.html：'+basename(root));
+ const about=await readFile(join(root,'rssd-frontend.json'),'utf8').then(JSON.parse).catch(()=>({}));
+ return {root,commit:typeof about.commit==='string'?about.commit:null};
+}
+
+// What the built front end serves at a path: the file itself, or index.html for an
+// app route. The build keeps its site placeholders for the server to fill in.
+export async function frontendFile(frontend,pathname){
+ const name=decodeURIComponent(pathname).replace(/^\/+/,'');
+ const file=resolve(frontend.root,name);
+ if(file!==frontend.root&&!file.startsWith(frontend.root+sep))return {status:404,contentType:'text/plain',body:'not found'};
+ const type=FILE_TYPES[extname(file).toLowerCase()];
+ const found=name&&type?await readFile(file).catch(()=>null):null;
+ if(found)return {status:200,contentType:type,body:found};
+ if(extname(name)&&!extname(name).startsWith('.html'))return {status:404,contentType:'text/plain',body:'not found'};
+ const html=(await readFile(join(frontend.root,'index.html'),'utf8')).replaceAll('__SITE_URL__',ORIGIN).replaceAll('__CLARITY_ID__','').replaceAll('__TITLE_PREFIX__','');
+ return {status:200,contentType:FILE_TYPES['.html'],body:html};
+}
 
 export function sceneDir(home,name){
  if(!SCENE_NAME.test(String(name||'')))throw Error('界面演示场景名只能用小写字母、数字和连字符：'+name);
@@ -123,10 +154,13 @@ function signedInStorage(user){
  try{localStorage.setItem('auth_token',token);localStorage.setItem('scholay.auth',JSON.stringify({state:{user},version:0}));localStorage.setItem('scholay.session.owner','user:'+user.id);}catch{}
 }
 
-export async function stageScene(dir,{launch,browserPath,timeoutMs=60000}={}){
+export async function stageScene(dir,{launch,browserPath,timeoutMs=60000,frontend}={}){
  const name=basename(dir);
  const {scene,session,page:staged,contentHash}=await readScene(dir);
- const answer=sceneApi({session,name,dir,api:scene.api||[]});
+ if(frontend===undefined)frontend=await localFrontend();
+ // With a local build nothing is read from the live site: unrecorded public reads stay unanswered.
+ const answer=sceneApi({session,name,dir,api:scene.api||[],...(frontend?{fetchPublic:async()=>null}:{})});
+ const built=frontend?{frontend:'local',...(frontend.commit?{frontendCommit:frontend.commit}:{})}:{frontend:'live'};
  const executablePath=launch?null:browserPath?await browserPath():await (await import('../../note-cards.mjs')).browserPath();
  let browser;
  if(launch)({browser}=await launch({}));
@@ -143,6 +177,7 @@ export async function stageScene(dir,{launch,browserPath,timeoutMs=60000}={}){
     unanswered.add(request.method()+' '+url.pathname);
     return route.fulfill({status:501,contentType:'application/json',body:JSON.stringify({code:501,message:'staging: not scripted',data:null})});
    }
+   if(url.origin===ORIGIN&&frontend)return route.fulfill(await frontendFile(frontend,url.pathname));
    if(url.origin===ORIGIN&&!url.pathname.startsWith('/umami'))return route.continue();
    // Journal covers come from the scene folder, never from the cover service.
    if(url.origin===COVERS&&url.pathname.startsWith('/api/covers/')){
@@ -154,7 +189,7 @@ export async function stageScene(dir,{launch,browserPath,timeoutMs=60000}={}){
   });
   await context.routeWebSocket(/.*/,ws=>{ws.send(JSON.stringify({type:'connected'}));ws.onMessage(m=>{try{if(JSON.parse(String(m)).type==='ping')ws.send(JSON.stringify({type:'pong'}));}catch{}});});
   const page=await context.newPage();page.setDefaultTimeout(30000);
-  if(staged)return await stagePage({page,staged,name,contentHash,timeoutMs,unanswered,aborted});
+  if(staged)return {...await stagePage({page,staged,name,contentHash,timeoutMs,unanswered,aborted}),...built};
   const href=ORIGIN+'/claw/'+session.sessionId;
   await page.goto(href,{waitUntil:'networkidle',timeout:timeoutMs});await page.waitForTimeout(2500);
   const tidy=async()=>{
@@ -195,7 +230,7 @@ export async function stageScene(dir,{launch,browserPath,timeoutMs=60000}={}){
     await shoot('第 '+(i+1)+' 轮回答中的图'+(k+1),figure);
    }
   }
-  return {url:href,title:session.title+' · Scholay 科研助手界面演示',text:sceneText(session),truncated:false,rendered:true,staged:true,scene:name,signedIn:false,viewport:RENDER_VIEWPORT,deviceScaleFactor:2,dismissed:[],hidden:['[data-rhino-trigger]','[data-rhino-invitation]'],images,capturedAt:new Date().toISOString(),contentHash,unanswered:[...unanswered],aborted:[...aborted]};
+  return {...built,url:href,title:session.title+' · Scholay 科研助手界面演示',text:sceneText(session),truncated:false,rendered:true,staged:true,scene:name,signedIn:false,viewport:RENDER_VIEWPORT,deviceScaleFactor:2,dismissed:[],hidden:['[data-rhino-trigger]','[data-rhino-invitation]'],images,capturedAt:new Date().toISOString(),contentHash,unanswered:[...unanswered],aborted:[...aborted]};
  }finally{await context.close().catch(()=>{});await browser?.close();}
 }
 
