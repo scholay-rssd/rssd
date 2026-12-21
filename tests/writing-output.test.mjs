@@ -7,6 +7,7 @@ import sharp from 'sharp';
 import rules from '../contracts/writing-defaults-v1.cjs';
 import {buildWritingDefaultsCatalog,resolveWritingDefaults} from '../contracts/writing-defaults.mjs';
 import {normalizeNotebookResult} from '../contracts/notebook-output.mjs';
+import {columnWritingInstructions} from '../contracts/editorial-column-policy.mjs';
 import {parseCenterResult,centerWritingPrompt} from '../desktop/scripts/agent/center-producer.mjs';
 import {checkWritingDraft} from '../scripts/check-writing-draft.mjs';
 import {writingDefaultsCommand} from '../scripts/writing-defaults-cli.mjs';
@@ -55,6 +56,16 @@ test('only the new baseline requests flat output; legacy and image-plan contract
  const {delivery,hash,...old}=b,legacy={...old,hash:rules.hash(old)};
  assert.match(centerWritingPrompt({...args,writingSkills:{...skills,defaults:rules.compose(legacy)}}),/"notebook":\{/);
  assert.doesNotMatch(centerWritingPrompt({...args,imagePlan:true}),/不要再套 notebook 外壳/);
+});
+test('each rule reaches the writer once',()=>{
+ const b=baseline(),skills={skills:b.skills,snapshotHash:'c'.repeat(64),defaults:rules.compose(b,{bodyLength})};
+ const column=columnWritingInstructions('metho','statistics'),count=(text,part)=>text.split(part).length-1;
+ const args={claim:{workspaceId:'metho',sectionId:'statistics',title:'Fixture',payload:{brief:'Synthetic brief',policy:{instructions:column,brand:{}}}},locale:'zh',writingPolicy:b.writingPolicy,writingSkills:skills};
+ const prompt=centerWritingPrompt(args);
+ assert.equal(count(prompt,b.writingPolicy.instructions),1);assert.equal(count(prompt,column),1);assert.doesNotMatch(prompt,/品牌要求：/);
+ // What only one side carries is still sent: a policy the baseline does not have, an order's own rule, a brand.
+ const other=centerWritingPrompt({...args,writingPolicy:{version:'older',instructions:'OLDER POLICY'},claim:{...args.claim,payload:{...args.claim.payload,policy:{instructions:'ORDER RULE',brand:{id:'example'}}}}});
+ assert.equal(count(other,'OLDER POLICY'),1);assert.equal(count(other,column),1);assert.match(other,/本单规则：\nORDER RULE/);assert.match(other,/品牌要求：\{"id":"example"\}/);
 });
 test('body budgets exclude heading, image, caption, bibliography, links and private notes',()=>{
  const n=draft();n.blocks=[paragraph('a','甲乙丙丁戊'),{id:'heading',type:'heading',state:'ready',level:2,text:'不计标题',sourceIds:[]},{id:'markdown',type:'markdown',state:'ready',text:'# 不计标题\n己庚[辛](https://example.org/链接)',sourceIds:[]},...n.blocks.slice(1),paragraph('explicit-reference','参考'.repeat(500),{purpose:'reference'}),{id:'refs',type:'heading',state:'ready',level:2,text:'参考文献',sourceIds:[]},paragraph('reference','来源'.repeat(500)),{id:'next',type:'heading',state:'ready',level:2,text:'接着正文',sourceIds:[]},paragraph('b','壬癸')];
