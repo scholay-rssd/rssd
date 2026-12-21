@@ -189,7 +189,7 @@ export async function stageScene(dir,{launch,browserPath,timeoutMs=60000,fronten
   });
   await context.routeWebSocket(/.*/,ws=>{ws.send(JSON.stringify({type:'connected'}));ws.onMessage(m=>{try{if(JSON.parse(String(m)).type==='ping')ws.send(JSON.stringify({type:'pong'}));}catch{}});});
   const page=await context.newPage();page.setDefaultTimeout(30000);
-  if(staged)return {...await stagePage({page,staged,name,contentHash,timeoutMs,unanswered,aborted}),...built};
+  if(staged)return {...await stagePage({page,staged,name,contentHash,timeoutMs,unanswered,aborted}),...built,sceneKind:'page'};
   const href=ORIGIN+'/claw/'+session.sessionId;
   await page.goto(href,{waitUntil:'networkidle',timeout:timeoutMs});await page.waitForTimeout(2500);
   const tidy=async()=>{
@@ -230,7 +230,7 @@ export async function stageScene(dir,{launch,browserPath,timeoutMs=60000,fronten
     await shoot('第 '+(i+1)+' 轮回答中的图'+(k+1),figure);
    }
   }
-  return {...built,url:href,title:session.title+' · Scholay 科研助手界面演示',text:sceneText(session),truncated:false,rendered:true,staged:true,scene:name,signedIn:false,viewport:RENDER_VIEWPORT,deviceScaleFactor:2,dismissed:[],hidden:['[data-rhino-trigger]','[data-rhino-invitation]'],images,capturedAt:new Date().toISOString(),contentHash,unanswered:[...unanswered],aborted:[...aborted]};
+  return {...built,sceneKind:'conversation',url:href,title:session.title+' · Scholay 科研助手界面演示',text:sceneText(session),truncated:false,rendered:true,staged:true,scene:name,signedIn:false,viewport:RENDER_VIEWPORT,deviceScaleFactor:2,dismissed:[],hidden:['[data-rhino-trigger]','[data-rhino-invitation]'],images,capturedAt:new Date().toISOString(),contentHash,unanswered:[...unanswered],aborted:[...aborted]};
  }finally{await context.close().catch(()=>{});await browser?.close();}
 }
 
