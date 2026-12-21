@@ -117,7 +117,7 @@ export async function prepareOrderMaterials({claim,directory,home,origin,render=
         const asset=await stageMedia({directory:mediaDirectory,origin,workspaceId:claim.workspaceId,bytes:image.bytes,name:`${page.title} · ${image.anchor}`});
         images.push({id:asset.id,url:asset.url,anchor:image.anchor,capturedAt:image.capturedAt,sha256:image.sha256,pageUrl:image.url,bytes:asset.manifest.bytes});
       }
-      pages.push({url:page.url,title:page.title,text:page.text,truncated:page.truncated===true,rendered:page.rendered===true,signedIn:page.signedIn===true,...(page.staged?{staged:true,scene:page.scene}:{}),...(page.asked?{asked:page.asked}:{}),viewport:page.viewport||null,dismissed:page.dismissed||[],hidden:page.hidden||[],capturedAt:page.capturedAt,contentHash:page.contentHash,images});
+      pages.push({url:page.url,title:page.title,text:page.text,truncated:page.truncated===true,rendered:page.rendered===true,signedIn:page.signedIn===true,...(page.staged?{staged:true,scene:page.scene,...(page.frontend?{frontend:page.frontend}:{}),...(page.frontendCommit?{frontendCommit:page.frontendCommit}:{})}:{}),...(page.asked?{asked:page.asked}:{}),viewport:page.viewport||null,dismissed:page.dismissed||[],hidden:page.hidden||[],capturedAt:page.capturedAt,contentHash:page.contentHash,images});
     }
     receipt={version:1,demandId:claim.id,workspaceId:claim.workspaceId,origin,mountsHash,preparedAt:new Date().toISOString(),pages};
     await mkdir(directory,{recursive:true,mode:0o700});const temporary=file+'.'+randomUUID();await writeFile(temporary,JSON.stringify(receipt,null,1),{mode:0o600});await rename(temporary,file);
