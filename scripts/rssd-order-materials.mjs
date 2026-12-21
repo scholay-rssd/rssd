@@ -69,9 +69,16 @@ function minicodPrompt(page){
   return `【${page.title}】经 Center 查询 Minicod，读取时间 ${page.capturedAt}${page.truncated?'，内容过长已截断':''}。指标照下面的数据写，写明指标名称、来源和版本年份，格式如“JCR 某年版影响因子 X”“中科院分区表某年版某大类几区（是否 Top）”，年份和数值一律取自下面的数据，不用别处记得的数；不搬运整表数据。${cite}正文和参考文献不写“本单”“挂载”这类写作流程用语。投稿评论是投稿人的个人经历，不是期刊的官方信息：引用时写明来源平台和日期，链接用该条评论的“原文”地址，评论少时写明条数；评论之间说法不一致时如实并列。\n${page.text}`;
 }
 
+// A conversation scene shows a scripted 科研助手 session; a page scene shows another Scholay page (a tool, pricing).
+// Either may run on the live front end or on the device's own build of it (stage.mjs localFrontend).
 function stagedPrompt(page){
-  const parts=[`【${page.title}】界面演示场景 ${page.scene}\n生成时间 ${page.capturedAt}，线上 Scholay 前端，窗口 ${page.viewport.width}×${page.viewport.height}。这是 Scholay 科研助手的界面演示：界面组件来自线上网站，对话内容由本单编写，数字已用真实数据复算；这段会话不存在于线上，不得把会话地址写成链接或参考文献。\n对话文字：\n${page.text.slice(0,PAGE_TEXT_LIMIT)}`];
-  if(page.images.length)parts.push('界面演示截图。正文中的界面配图只能使用下列地址，原样填写；图注写成一句“图：Scholay 科研助手界面演示：<截图内容>。”，不写采集日期，补充说明放在正文段落；不生成、不改动、不拼接截图：\n'+page.images.map(image=>`- ${image.url}　位置：${image.anchor}`).join('\n'));
+  const conversation=page.sceneKind!=='page',label=conversation?'Scholay 科研助手界面演示':'Scholay 界面演示';
+  const built=page.frontend==='local'?`本机构建的 Scholay 前端${page.frontendCommit?'（提交 '+page.frontendCommit.slice(0,9)+'）':''}，不连线上网站`:'线上 Scholay 前端';
+  const what=conversation
+    ?`这是 Scholay 科研助手的界面演示：界面组件来自 Scholay 前端，对话内容由本单编写，数字已用真实数据复算；这段会话不存在于线上，不得把会话地址写成链接或参考文献。\n对话文字：`
+    :`这是 Scholay 页面的界面演示：页面来自 Scholay 前端，按场景依次点击和滚动后截图；页面上需要登录才有的数据是本单编写的示例数据。界面文字可以照截图写，但不要写成在线上实际操作的结果。\n页面文字：`;
+  const parts=[`【${page.title}】界面演示场景 ${page.scene}\n生成时间 ${page.capturedAt}，${built}，窗口 ${page.viewport.width}×${page.viewport.height}。${what}\n${page.text.slice(0,PAGE_TEXT_LIMIT)}`];
+  if(page.images.length)parts.push(`界面演示截图。正文中的界面配图只能使用下列地址，原样填写；图注写成一句“图：${label}：<截图内容>。”，不写采集日期，补充说明放在正文段落；不生成、不改动、不拼接截图：\n`+page.images.map(image=>`- ${image.url}　位置：${image.anchor}`).join('\n'));
   return parts.join('\n\n');
 }
 
@@ -117,7 +124,7 @@ export async function prepareOrderMaterials({claim,directory,home,origin,render=
         const asset=await stageMedia({directory:mediaDirectory,origin,workspaceId:claim.workspaceId,bytes:image.bytes,name:`${page.title} · ${image.anchor}`});
         images.push({id:asset.id,url:asset.url,anchor:image.anchor,capturedAt:image.capturedAt,sha256:image.sha256,pageUrl:image.url,bytes:asset.manifest.bytes});
       }
-      pages.push({url:page.url,title:page.title,text:page.text,truncated:page.truncated===true,rendered:page.rendered===true,signedIn:page.signedIn===true,...(page.staged?{staged:true,scene:page.scene,...(page.frontend?{frontend:page.frontend}:{}),...(page.frontendCommit?{frontendCommit:page.frontendCommit}:{})}:{}),...(page.asked?{asked:page.asked}:{}),viewport:page.viewport||null,dismissed:page.dismissed||[],hidden:page.hidden||[],capturedAt:page.capturedAt,contentHash:page.contentHash,images});
+      pages.push({url:page.url,title:page.title,text:page.text,truncated:page.truncated===true,rendered:page.rendered===true,signedIn:page.signedIn===true,...(page.staged?{staged:true,scene:page.scene,...(page.sceneKind?{sceneKind:page.sceneKind}:{}),...(page.frontend?{frontend:page.frontend}:{}),...(page.frontendCommit?{frontendCommit:page.frontendCommit}:{})}:{}),...(page.asked?{asked:page.asked}:{}),viewport:page.viewport||null,dismissed:page.dismissed||[],hidden:page.hidden||[],capturedAt:page.capturedAt,contentHash:page.contentHash,images});
     }
     receipt={version:1,demandId:claim.id,workspaceId:claim.workspaceId,origin,mountsHash,preparedAt:new Date().toISOString(),pages};
     await mkdir(directory,{recursive:true,mode:0o700});const temporary=file+'.'+randomUUID();await writeFile(temporary,JSON.stringify(receipt,null,1),{mode:0o600});await rename(temporary,file);

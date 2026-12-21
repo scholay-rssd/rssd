@@ -192,6 +192,22 @@ test('staged scenes become demonstration screenshots in the Center media folder'
     for(const image of result.receipt.pages[0].images)assert.ok(result.prompt.includes(image.url));
   }finally{rmSync(home,{recursive:true,force:true});}
 });
+test('a page scene on a local front-end build is captioned as a Scholay demonstration, not 科研助手',async()=>{
+  const home=mkdtempSync(join(tmpdir(),'order-stage-'));
+  try{
+    const calls=[],origin='https://center.example';
+    const staged={...claim,id:'demand-stage-1',payload:{brief:'---\nmount: stage:lung-survival\n---\n用演示讲生存分析。'}};
+    const stage=async dir=>{calls.push(dir);return {url:'https://www.scholay.com/claw/claw-demo-lung',sceneKind:'page',frontend:'local',frontendCommit:'3d441fed61c9c9f7',title:'统计方法选择 · Scholay 界面演示',text:'【提问】能直接比平均天数吗？\n\n【回答】中位生存 426 天',truncated:false,rendered:true,staged:true,scene:'lung-survival',signedIn:false,viewport:{width:1440,height:900},dismissed:[],hidden:['[data-rhino-trigger]'],capturedAt:'2026-11-24T09:00:00.000Z',contentHash:'f'.repeat(64),images:['开头','第 1 轮回答中的图1'].map((anchor,i)=>({anchor,bytes:png(i+7),sha256:String(i).repeat(64),capturedAt:'2026-11-24T09:00:01.000Z',url:'https://www.scholay.com/claw/claw-demo-lung'}))};};
+    const result=await prepareOrderMaterials({claim:staged,directory:join(home,'task'),home,origin,stage,render:async()=>{throw Error('must not render');}});
+    assert.deepEqual(calls,[join(home,'scenes','lung-survival')]);
+    assert.equal(result.receipt.pages[0].staged,true);assert.equal(result.receipt.pages[0].scene,'lung-survival');
+    assert.equal(result.receipt.pages[0].images.length,2);
+    assert.match(result.prompt,/界面演示/);assert.match(result.prompt,/图：Scholay 界面演示：/);assert.ok(!result.prompt.includes('科研助手界面演示'));assert.match(result.prompt,/本机构建的 Scholay 前端（提交 3d441fed6），不连线上网站/);assert.equal(result.receipt.pages[0].sceneKind,'page');assert.equal(result.receipt.pages[0].frontend,'local');
+    assert.match(result.prompt,/中位生存 426 天/);assert.match(result.prompt,/位置：第 1 轮回答中的图1/);
+    assert.ok(!result.prompt.includes('采集：'),'demonstration captions carry no capture date');
+    for(const image of result.receipt.pages[0].images)assert.ok(result.prompt.includes(image.url));
+  }finally{rmSync(home,{recursive:true,force:true});}
+});
 
 test('a scene answers the assistant page locally and reads only public configuration',async()=>{
   const {sceneDir,readScene,sceneText,sceneApi}=await import('../desktop/scripts/agent/resources/stage.mjs');
