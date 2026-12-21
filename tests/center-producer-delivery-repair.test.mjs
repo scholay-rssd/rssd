@@ -29,7 +29,7 @@ const fullStop=article([picture,caption('图：深色候选窗。Someone，[skin
 
 // A writer that answers the nth prompt of its session with replies[n], and the last reply after that.
 // With fetchBytes, the producer gets the worker's picture check (checkNotebookPictures) over that host.
-async function job(t,replies,{locale='zh-CN',fetchBytes=null}={}){
+async function job(t,replies,{locale='zh-CN',fetchBytes=null,followUp=null}={}){
   const directory=await mkdtemp(join(tmpdir(),'rssd-delivery-repair-'));t.after(()=>rm(directory,{recursive:true,force:true}));
   const script=join(directory,'writer.cjs'),log=join(directory,'prompts.jsonl'),file=join(directory,'replies.json');
   await writeFile(file,JSON.stringify(replies));
@@ -46,7 +46,7 @@ async function job(t,replies,{locale='zh-CN',fetchBytes=null}={}){
   });`);
   const events=[];
   const pictures=fetchBytes?{check:notebook=>checkNotebookPictures({notebook,home:directory,directory,origin,workspaceId:claim.workspaceId,fetchBytes})}:null;
-  const run=()=>produceCenterEdition({claim,locale,workId:'work-repair',directory,home:directory,agentId:'fixture',origin,pictures,onEvent:event=>events.push(event),writingPolicy:{version:'v',instructions:'i'}},
+  const run=()=>produceCenterEdition({claim,locale,workId:'work-repair',directory,home:directory,agentId:'fixture',origin,pictures,followUp,onEvent:event=>events.push(event),writingPolicy:{version:'v',instructions:'i'}},
     {registry:{launch:async()=>({command:process.execPath,args:[script],env:{}})},skillSnapshot:async()=>snapshot,timeoutMs:10000});
   const prompts=async()=>(await readFile(log,'utf8')).trim().split('\n').map(line=>JSON.parse(line));
   const evidence=async()=>JSON.parse(await readFile(join(directory,locale+'.generation-evidence.json'),'utf8'));
@@ -209,4 +209,40 @@ test('a picture that may pass on another try is no finding, and the import fetch
     assert.ok(await hasEvidence(),failure.message);
     assert.equal((await readdir(directory)).includes('media-sources.json'),false,failure.message);
   }
+});
+
+// followUp: the second language in the session that wrote the first.
+const englishArticle=JSON.stringify({...JSON.parse(article([picture,caption('Figure: Dark candidate window. Someone, [skin repo](https://example.org/skin)')])),title:'A dark candidate window',summary:'This theme makes the candidate window dark.'});
+test('a second language is written in the same session, from the accepted article, with its own signature and evidence',async t=>{
+  const editions=[],followUp={locale:'en',onEdition:edition=>{editions.push(edition);}};
+  const labelled=article([picture,caption('图：Dark candidate window. Someone, [skin repo](https://example.org/skin)')]);
+  const {directory,events,run,prompts}=await job(t,[codeBlockOnly,good,labelled,englishArticle],{followUp});
+  const edition=await run(),all=await prompts();
+  assert.equal(edition.title,'深色候选窗主题');assert.equal(editions.length,1);assert.equal(editions[0].title,'A dark candidate window');
+  // Writing, its repair, the second language, its repair: one session, and the rules are not sent again.
+  assert.equal(all.length,4);
+  assert.match(all[2],/同一篇作品的 en 版/);assert.ok(all[2].includes(CENTER_ENGLISH_CAPTION_INSTRUCTIONS));
+  assert.ok(!all[2].includes(snapshot.defaults.instructions));assert.ok(!all[2].includes('预编辑行放在候选词上方'));
+  assert.deepEqual(events.filter(e=>e.type==='delivery_repair').map(e=>e.locale),['zh-CN','en']);
+  const signatures=editions[0].metadata.notebook.modelSignatures;
+  assert.equal(signatures.length,2);assert.notEqual(signatures[0].runId,signatures[1].runId);
+  assert.equal(edition.metadata.notebook.modelSignatures.length,1);
+  for(const [locale,text] of [['zh-CN',good],['en',englishArticle]]){
+    assert.equal(await readFile(join(directory,locale+'.agent-output.txt'),'utf8'),text);
+    assert.equal(JSON.parse(await readFile(join(directory,locale+'.generation-evidence.json'),'utf8')).outputSha256,protocol.hash(text));
+  }
+});
+
+test('a second language that fails leaves the first edition as it is',async t=>{
+  const editions=[],followUp={locale:'en',onEdition:edition=>{editions.push(edition);}};
+  const {directory,events,run}=await job(t,[good,'写不出来'],{followUp});
+  assert.equal((await run()).title,'深色候选窗主题');assert.equal(editions.length,0);
+  assert.equal(events.filter(e=>e.type==='follow_up_failed').length,1);
+  assert.equal(await readFile(join(directory,'zh-CN.agent-output.txt'),'utf8'),good);
+  assert.ok((await readdir(directory)).includes('zh-CN.generation-evidence.json'));
+});
+
+test('a second language needs an original article and another language',async t=>{
+  const {run}=await job(t,[good],{followUp:{locale:'zh-CN',onEdition(){}}});
+  await assert.rejects(run(),/须是另一种语言/);
 });
