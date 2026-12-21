@@ -11,7 +11,7 @@ import {notebookMarkdown,formatErrors} from '../desktop/scripts/agent/notebook.m
 import {readDraft,workspaceCall} from '../scripts/editorial-workspace.mjs';
 import {appendInternalNotes,restorePrivateEditorial,validatePrivateEditorial} from '../contracts/article-internal-notes.mjs';
 import {deviceName} from '../desktop/scripts/agent/device-name.mjs';
-import {ARTICLE_WRITING_INSTRUCTIONS} from '../contracts/article-writing-policy.mjs';
+import {ARTICLE_NOTEBOOK_INSTRUCTIONS} from '../contracts/article-writing-policy.mjs';
 
 async function setup(t){
  const root=await mkdtemp(join(tmpdir(),'private-notebook-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -23,7 +23,7 @@ async function setup(t){
 test('the first-pass JSON example writes body and attached notes in one revision and exports only prose',async t=>{
  const {store,task,call,root}=await setup(t);
  const active=await beginNotebookPrompt(store,task.id,{action:'revise',targetIds:['body'],text:'一次成文',expectedRevision:task.revision});
- const example=JSON.parse(ARTICLE_WRITING_INSTRUCTIONS.split('\n').find(line=>line.startsWith('{"expectedRevision"')));
+ const example=JSON.parse(ARTICLE_NOTEBOOK_INSTRUCTIONS.split('\n').find(line=>line.startsWith('{"expectedRevision"')));
  example.expectedRevision=active.revision;
  await call('task_update',example);
  const saved=await store.get(task.id);

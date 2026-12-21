@@ -70,9 +70,9 @@ export function refusedToolPrompt(tools){
   return '刚才调用的工具（'+tools.join('、')+'）在本单不可用，调用已被拒绝，本单没有取消。本单只批准读取、搜索和抓取网页的工具；不要再调用连接器、MCP 或其他工具。请继续完成本单，从头完整输出最终结果，格式和要求不变。';
 }
 // The writer reads the web but cannot download or register files, and its fetch tool returns no pixels. Told only
-// that pictures must be "已经导入并与本篇绑定" with "真实文件、可解码内容" (rssd-writing-base), writers, Grok
+// that an article must carry real pictures (rssd-writing-base), writers, Grok
 // Build among them, conclude they cannot add one and leave it out or draw a code block instead.
-export const CENTER_IMAGE_IMPORT_INSTRUCTIONS='正文图片由设备导入。image.text 填图片文件本身的公开直接地址（PNG、JPEG、WebP；SVG 和 GIF 由设备转成 PNG），不填图片所在网页的地址；本单已登记的 /api/rssd/v1/media/<id>/raw 照常使用。交稿时设备下载每张图、核对文件并登记到本篇，下载不了的图会退回给你换一张：不少公司官网和新闻站拒绝程序下载图片，优先用维基共享资源、开放获取论文、Openverse 等允许直接下载的图片文件；写作规则里的“已经导入并与本篇绑定”“真实文件、可解码内容”由这一步完成，你不需要自己下载、导入或登记，也不需要看到像素。alt 和图题依据图片所在页面的图说、文件名和上下文写，不描写没有依据的画面细节。代码块、表格和文字示意不是图片，栏目要求的图片张数只数 image 块。图注按交付检查逐字核对，链接之后不加句号或其他文字。图注的来源链接指向图片所在的网页（出处页），不填 image.text 里的图片文件地址：设备导入时会把这个地址换成本站媒体地址，交付检查会拒绝。';
+export const CENTER_IMAGE_IMPORT_INSTRUCTIONS='正文图片由设备导入：交稿时设备下载每张图、核对并登记到本篇，你不需要自己下载、导入或登记，也不需要看到像素。image.text 填图片文件本身的公开直接地址（PNG、JPEG、WebP；SVG 和 GIF 由设备转成 PNG），不填图片所在网页的地址。不少公司官网和新闻站拒绝程序下载，优先用维基共享资源、开放获取论文、Openverse 的图片。alt 和图题依据图片所在页面的图说、文件名和上下文写。代码块、表格和文字示意不算图片。图注的链接指向出处页，不填 image.text 里的地址，链接之后不加任何文字。';
 // The base skill frozen before catalog 2026-12-08.1 gives only the Chinese caption form ("图：…。作者，[来源](链接)"),
 // and English editions followed it. The device checks captions in the edition's language, so an English edition is
 // told the English form up front instead of in a repair turn.

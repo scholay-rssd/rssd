@@ -83,7 +83,7 @@ test('a caption that links the picture file itself is put back before the import
   const {run,prompts,evidence}=await job(t,[article([picture,caption('图：深色候选窗。Someone，[skin repo](https://example.org/skin.png)')]),good]);
   await run();
   const [writing,repair]=await prompts();
-  assert.match(writing,/图注的来源链接指向图片所在的网页（出处页），不填 image\.text 里的图片文件地址/);
+  assert.match(writing,/图注的链接指向出处页，不填 image\.text 里的地址/);
   assert.match(repair,/图注的来源链接须指向该图自己的出处页，不能是图片文件的地址：shot。现在的图注是：图：深色候选窗。Someone，\[skin repo\]\(https:\/\/example\.org\/skin\.png\)/);
   assert.match(repair,/出处页是图片所在的网页，不是 image 块里的图片文件地址/);
   assert.equal((await evidence()).outputSha256,protocol.hash(good));
