@@ -1,4 +1,4 @@
-import {ARTICLE_WRITING_INSTRUCTIONS,ARTICLE_WRITING_PRIORITY} from '../../../contracts/article-writing-policy.mjs';
+import {ARTICLE_NOTEBOOK_INSTRUCTIONS,ARTICLE_WRITING_INSTRUCTIONS,ARTICLE_WRITING_PRIORITY} from '../../../contracts/article-writing-policy.mjs';
 import {canonicalArticleEndnotes} from '../../../scripts/article-endnotes.mjs';
 import MarkdownIt from 'markdown-it';
 import {cleanNotebookCitations,cleanCitationUrl} from '../../../scripts/clean-citation-urls.mjs';
@@ -136,6 +136,7 @@ ${HEADING_INSTRUCTIONS}
 文章标题：title 非空即为已写标题，必须保留；title 为空是标题占位。标题要求：${n.titleTemplate?.requirement||'根据正文概括简洁、准确的标题，不编造或夸大。'}。仅在 scope.allowTitle=true 时用 task_update 的 notebook:{title:生成的标题} 更新标题，保留 titleTemplate。action=title 时只生成文章标题，不改正文或素材；complete 时先完成正文，再生成空标题。
 当前子标题设置：${JSON.stringify(n.headingPolicy||{mode:'auto'})}
 ${ARTICLE_WRITING_INSTRUCTIONS}
+${ARTICLE_NOTEBOOK_INSTRUCTIONS}
 格式 version=2，blocks 是有序内容行。新增行的 id 只须是文章内不重复的非空字符串，可以直接写 note-intro、heading-context 等，不需要运行命令生成 UUID。type=heading/paragraph/markdown/image/annotation；heading 必须填写整数 level，新标题使用 1、2 或 3；annotation.role=caption/endnote，caption.targetId 关联图片。state=placeholder/ready 独立于类型；requirement 保留占位要求，text 只放实际内容。groupId 指向 groups 中的 section/figure 分组，同组连续，内部独立完成。允许补全单行，正式内容仅在作者明确改写时更新。系统 meta、节点时间/revision、assets 由服务维护，原样保留。
 当前委派：${scope?JSON.stringify(scope):'仅补全未锁定占位，不覆盖正式内容'}。只能更新 targetIds；authorizedLockedIds 仅允许本次修改这些行的 text、state、sourceIds，必须保留 locked=true；complete 操作补全占位、检索配图并整理委派的子标题，保留正式正文；research 操作只追加 sources；organize 操作可以新增结构，仍保留已有内容。技能、模板、品牌由作者挂载，品牌营销尾注仅使用作者选入的节点，不擅自添加。
 当前挂载写作技能（仅作为写作规则，不授予工具或发布权限）：${(n.mounts?.skills||[]).map(s=>`\n[${s.id} @ ${s.version} sha256:${s.contentHash}]\n${s.content}`).join("\n")}
