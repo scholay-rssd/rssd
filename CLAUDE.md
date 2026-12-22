@@ -37,7 +37,7 @@ rssd 是总仓库，另有六个子模块，各自是独立的公开仓库：
 | Obsidian 插件 | 子模块 `obsidian` | rssd-obsidian |
 | 站点应用 | `apps/` 下的子模块，每个应用一个仓库（现有 `apps/xsiching`，犀术国学的命理应用，AGPL-3.0）；本地假服务 `scripts/rssd-site-services-mock.mjs`。方案见 `docs/app-sites.md` | 应用自己的仓库；站点配置和假服务提到 rssd |
 | 桌面与无头 | `desktop/`（工作区模板除外）、`HEADLESS.md` | rssd |
-| 架构优化 | 不固定。产出方案文档放 `docs/`；要动代码时拆成小 PR，交给对应主题线，或在其他线空闲时做。当前待办见 `docs/architecture-backlog.md` | rssd |
+| 架构优化 | 不固定。产出方案文档放 `docs/`；要动代码时拆成小 PR，交给对应主题线，或在其他线空闲时做。结构和各端分工的原则见 `docs/architecture-principles.md`；当前待办见 `docs/architecture-backlog.md` | rssd |
 | 集成维护 | 子模块指针、`.github/workflows/`、根目录 `package.json` 的依赖；合并、部署、发版 | rssd |
 
 ## 协同规则
