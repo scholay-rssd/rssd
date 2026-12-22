@@ -7,6 +7,7 @@
 //        [--client ime=xsime://sign-in]
 //        [--daily 3] [--daily-signed-in 30] [--per-minute 10] [--delay 40] [--models fast,deep] [--own-key]
 //        [--no-registration] [--email-codes] [--account-pages]
+//        [--platform linuxdo[=http://127.0.0.1:5187]] [--daily-platform 100] [--platform-sandbox]
 //
 // Point the application's dev server at it (proxy /api to this port), or give --origin so a page
 // served from another port may call it directly.
@@ -17,8 +18,13 @@
 // mailing it, and GET /mock/email-code?email=…&purpose=… returns the latest one.
 // --account-pages also serves the engine's account pages at /account/ and /account/authorize/, so a
 // client application can be taken through a whole sign-in in a browser without a site.
+// --platform linuxdo adds POST /api/ai/platform/linuxdo/chat, the route a linux.do mini app calls
+// (docs/app-platform-callers.md): no cookie and no CSRF value, only `Authorization: Bearer <token>`
+// signed by the forum. The mock is its own forum: POST /mock/platform/linuxdo/token
+// {"sub": "1001", "channel": "production"} returns a token signed with a key made at start-up.
+// An origin after "=" is the page that may call the route across origins, as the forum's pages do.
 import {createServer} from 'node:http';
-import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
+import {createHash,createHmac,generateKeyPairSync,randomBytes,sign as signWith,timingSafeEqual,verify} from 'node:crypto';
 import {mkdtemp,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -34,6 +40,8 @@ export async function buildAccountPages({name='Mock site',origin='http://127.0.0
  await attachAccount({target,site:{name,origin,accent,services:{account:{enabled:true,pool:'mock'}}},manifest:{hashes:{}}});
  return target;
 }
+// The application ID the mock's forum knows; a real one is assigned by the platform.
+export const MOCK_APP_ID='00000000-0000-7000-8000-000000000000';
 const COOKIE='rssd-visitor-mock',ACCOUNT_COOKIE='rssd-account-mock',MINUTE=60000;
 // The codes the Center's relay returns, with the status each carries.
 export const ERRORS={
@@ -47,6 +55,7 @@ export const ERRORS={
  account_invalid_password:[400,'密码需要 8 到 200 个字符'],account_registration_closed:[403,'本站暂未开放注册'],account_email_taken:[409,'这个邮箱已经注册，请直接登录'],
  account_sign_in_failed:[401,'邮箱或密码不正确'],account_sign_in_required:[401,'请先登录'],account_wrong_password:[403,'当前密码不正确'],
  account_reset_code_invalid:[403,'重置码无效或已过期'],account_email_code_invalid:[403,'验证码不正确或已过期'],account_email_codes_off:[403,'本站暂不发送邮件验证码'],account_rate_limited:[429,'操作过于频繁，请稍后再试'],
+ platform_auth_failed:[401,'授权校验没有通过，请刷新页面后再试'],platform_auth_unavailable:[503,'暂时无法校验授权，请稍后再试'],
  account_client_unknown:[400,'这个应用没有在本站登记'],account_grant_invalid:[400,'请重新登录'],account_token_invalid:[401,'登录已过期'],
 };
 const MESSAGES_ERRORS={400:'invalid_request_error',401:'authentication_error',403:'permission_error',404:'not_found_error',413:'request_too_large',429:'rate_limit_error',503:'overloaded_error'};
@@ -54,7 +63,7 @@ class Refusal extends Error{constructor(code){super(ERRORS[code][1]);this.code=c
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const text=content=>typeof content==='string'?content:Array.isArray(content)?content.map(part=>typeof part?.text==='string'?part.text:'').join(''):'';
 
-export function createMockServer({origin=null,daily=3,dailySignedIn=30,registration=true,emailCodes=false,clients=[],accessSeconds=3600,perMinute=10,delay=40,models=['mock-model'],ownKey=false,maxBodyBytes=1048576,pages=null,now=Date.now}={}){
+export function createMockServer({origin=null,daily=3,dailySignedIn=30,registration=true,emailCodes=false,clients=[],accessSeconds=3600,perMinute=10,delay=40,models=['mock-model'],ownKey=false,maxBodyBytes=1048576,pages=null,platform=null,now=Date.now}={}){
  const secret=randomBytes(32),sign=value=>createHmac('sha256',secret).update(value).digest('hex');
  const used=new Map(),recent=new Map(),accounts=new Map(),sessions=new Map(),codes=new Map(),failures=new Map(),mailed=new Map();
  // A client's sign-ins: codes waiting to be traded, and the tokens it holds.
@@ -65,8 +74,37 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   const value=cookie(request,COOKIE),[v,signature]=value.split('.');
   return /^[a-f0-9]{48}$/.test(v||'')&&equal(signature,sign('cookie:'+v))?v:null;
  };
+ // An outside platform's users (docs/app-platform-callers.md). platform: {id, origin, appId, daily, sandbox}.
+ // The mock stands in for the platform too: it signs the tokens it later checks, the way linux.do signs a mini app's.
+ const PLATFORM_ROUTE=platform?'/api/ai/platform/'+platform.id+'/chat':null,forum=platform?generateKeyPairSync('ec',{namedCurve:'prime256v1'}):null;
+ const forumKid=forum?createHash('sha256').update(forum.publicKey.export({type:'spki',format:'der'})).digest('hex'):null;
+ const b64=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
+ // The audience is the address the mock was reached at; a real site's is its registered home.
+ const selfOrigin=request=>'http://'+request.headers.host;
+ const platformToken=(request,{sub='1001',channel='production',expiresIn=600,appId=platform.appId,path=PLATFORM_ROUTE,trustLevel=1}={})=>{
+  const at=Math.floor(now()/1000),head=b64({alg:'ES256',typ:'mini-app-access+jwt',kid:forumKid});
+  const body=b64({iss:'https://linux.do',aud:selfOrigin(request),sub:String(sub),trust_level:trustLevel,app_id:appId,version:'0.0.0',channel,scopes:['network.request'],iat:at,nbf:at,exp:at+expiresIn,
+   jti:randomBytes(16).toString('hex'),htm:'POST',htu:selfOrigin(request)+path,query_keys:[]});
+  return 'Bearer '+head+'.'+body+'.'+signWith('sha256',Buffer.from(head+'.'+body),{key:forum.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url');
+ };
+ // The checks that matter to an application under development; the Center's are stricter (rssd/platform-linuxdo.cjs there).
+ const platformUser=request=>{
+  const refuse=()=>{throw new Refusal('platform_auth_failed');};
+  const value=request.headers.authorization;if(typeof value!=='string'||!value.startsWith('Bearer ')||request.url.includes('?'))refuse();
+  const parts=value.slice(7).split('.');if(parts.length!==3)refuse();
+  let head,claims,good;
+  try{head=JSON.parse(Buffer.from(parts[0],'base64url'));claims=JSON.parse(Buffer.from(parts[1],'base64url'));
+   good=verify('sha256',Buffer.from(parts[0]+'.'+parts[1]),{key:forum.publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(parts[2],'base64url'));}catch{refuse();}
+  const at=Math.floor(now()/1000);
+  if(!good||head?.alg!=='ES256'||head.typ!=='mini-app-access+jwt'||head.kid!==forumKid||claims?.iss!=='https://linux.do'||claims.aud!==selfOrigin(request)||claims.app_id!==platform.appId
+   ||!(claims.channel==='production'||claims.channel==='sandbox'&&platform.sandbox)||!Array.isArray(claims.scopes)||claims.scopes.length!==1||claims.scopes[0]!=='network.request'
+   ||claims.htm!=='POST'||claims.htu!==selfOrigin(request)+PLATFORM_ROUTE||!(claims.exp>at)||!(claims.iat<=at+5)||claims.exp-claims.iat>900||typeof claims.sub!=='string'||!/^[1-9][0-9]{0,19}$/.test(claims.sub))refuse();
+  return claims.sub;
+ };
+ // The forum's pages call from the forum's origin: the route allows that one origin and no credentials.
+ const platformCors=()=>platform?.origin?{'Access-Control-Allow-Origin':platform.origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type',Vary:'Origin'}:{};
  // A page served from another port needs these; behind a dev-server proxy the request is same-origin.
- const cors=request=>origin&&request.headers.origin===origin?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true',Vary:'Origin'}:{};
+ const cors=request=>request.platformRoute?platformCors():origin&&request.headers.origin===origin?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true',Vary:'Origin'}:{};
  const json=(request,response,status,body,headers={})=>{response.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...cors(request),...headers});response.end(JSON.stringify(body));};
  // Who is asking: the signed-in account, else the visitor. As in the Center, the allowance follows the account.
  const accountOf=request=>{const email=sessions.get(cookie(request,ACCOUNT_COOKIE));return email&&accounts.has(email)?email:null;};
@@ -86,10 +124,11 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   json(request,response,200,{csrf:visitor?sign('csrf:'+visitor):null,signedIn:Boolean(who.account),day:day(),limit:who.limit,remaining:Math.max(0,who.limit-count),ownKey},headers);
  };
  // format is 'chat' (OpenAI-compatible) or 'messages'; the Center turns the latter into the former and back.
- const chat=async(request,response,raw,format='chat')=>{
+ // platformSub: the platform user a platform route has already identified; such a request has no cookie or CSRF value either.
+ const chat=async(request,response,raw,format='chat',platformSub=null)=>{
   // A client with a good token is not a page: no cookie, no CSRF value.
-  const client=bearerOf(request),visitor=client?'client:'+client.email:visitorOf(request);
-  if(!client&&(!visitor||!equal(request.headers['x-rssd-csrf'],sign('csrf:'+visitor))||origin&&request.headers.origin&&request.headers.origin!==origin))throw new Refusal('ai_session_required');
+  const client=platformSub?null:bearerOf(request),visitor=platformSub?'platform:'+platformSub:client?'client:'+client.email:visitorOf(request);
+  if(!client&&!platformSub&&(!visitor||!equal(request.headers['x-rssd-csrf'],sign('csrf:'+visitor))||origin&&request.headers.origin&&request.headers.origin!==origin))throw new Refusal('ai_session_required');
   if(raw.length>maxBodyBytes)throw new Refusal('ai_request_too_large');
   let body;try{body=JSON.parse(raw.toString('utf8'));}catch{throw new Refusal('ai_invalid_request');}
   if(!body||typeof body!=='object'||!Array.isArray(body.messages)||!body.messages.length||body.stream!==undefined&&typeof body.stream!=='boolean')throw new Refusal('ai_invalid_request');
@@ -101,9 +140,9 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   const stamps=(recent.get(visitor)||[]).filter(at=>at>now()-MINUTE);
   if(stamps.length>=perMinute)throw new Refusal('ai_rate_limited');
   recent.set(visitor,[...stamps,now()]);
-  const who=caller(request,visitor),key=day()+':'+who.subject,count=used.get(key)||0;
+  const who=platformSub?{account:null,platform:true,subject:'platform:'+platform.id+':'+platformSub,limit:platform.daily}:caller(request,visitor),key=day()+':'+who.subject,count=used.get(key)||0;
   if(!own){
-   if(who.limit<=0)throw new Refusal(who.account?'ai_daily_limit':'ai_sign_in_required');
+   if(who.limit<=0)throw new Refusal(who.account||who.platform?'ai_daily_limit':'ai_sign_in_required');
    if(count>=who.limit)throw new Refusal('ai_daily_limit');
    used.set(key,count+1);
   }
@@ -291,9 +330,24 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   if(size>65536)throw new Refusal('account_invalid_request');
   return Buffer.concat(chunks);
  };
- return createServer(async(request,response)=>{
+ const server=createServer(async(request,response)=>{
   const path=new URL(request.url,'http://localhost').pathname;
+  request.platformRoute=Boolean(platform)&&path===PLATFORM_ROUTE;
   try{
+   if(request.platformRoute){
+    // The preflight carries no token; the request itself is judged by the token alone.
+    if(request.method==='OPTIONS'){response.writeHead(204,{...platformCors(),'Access-Control-Max-Age':'600'});return response.end();}
+    if(request.method==='POST'){
+     const sub=platformUser(request),chunks=[];let size=0;
+     for await(const part of request){size+=part.length;if(size<=4*1024*1024)chunks.push(part);}
+     if(size>4*1024*1024)throw new Refusal('ai_request_too_large');
+     return await chat(request,response,Buffer.concat(chunks),'chat',sub);
+    }
+   }
+   if(platform&&request.method==='POST'&&path==='/mock/platform/'+platform.id+'/token'){
+    const body=JSON.parse((await read(request)).toString('utf8')||'{}');
+    return json(request,response,200,{authorization:platformToken(request,{sub:body.sub,channel:body.channel,expiresIn:body.expiresIn}),expiresIn:body.expiresIn??600});
+   }
    if(request.method==='OPTIONS'&&origin){response.writeHead(204,{...cors(request),'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-RSSD-CSRF, Authorization','Access-Control-Max-Age':'600'});return response.end();}
    if(pages&&request.method==='GET'&&PAGES[path]){
     const [file,type]=PAGES[path];
@@ -318,7 +372,7 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
     const query=new URL(request.url,'http://localhost').searchParams,item=mailed.get(query.get('purpose')+':'+String(query.get('email')||'').trim().toLowerCase());
     return item?json(request,response,200,{code:item.code}):json(request,response,404,{error:{code:'not_found',message:'No code was mailed to that address'}});
    }
-   json(request,response,404,{error:{code:'not_found',message:'The mock serves /api/ai/session, /api/ai/chat, /api/ai/messages and the /api/account routes of docs/app-sites.md'}});
+   json(request,response,404,{error:{code:'not_found',message:'The mock serves /api/ai/session, /api/ai/chat, /api/ai/messages and the /api/account routes of docs/app-sites.md, and with --platform the route of docs/app-platform-callers.md'}});
   }catch(error){
    if(response.headersSent)return response.end();
    if(error instanceof Refusal&&/\/messages$/.test(path))return json(request,response,error.status,{type:'error',error:{type:MESSAGES_ERRORS[error.status]||'api_error',code:error.code,message:error.message}});
@@ -326,6 +380,9 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    json(request,response,500,{error:{code:'mock_error',message:String(error?.message||error)}});
   }
  });
+ // For tests: a token as the mock's forum signs it, with any claim changed.
+ if(platform)server.platformToken=(base,claims)=>platformToken({headers:{host:new URL(base).host}},claims);
+ return server;
 }
 
 function options(argv){
@@ -348,10 +405,22 @@ function options(argv){
   else if(name==='--delay')result.delay=Number(value());
   else if(name==='--models')result.models=value().split(',').filter(Boolean);
   else if(name==='--own-key')result.ownKey=true;
+  else if(name==='--platform'){
+   // --platform id[=origin of the page that calls across origins]
+   const [id,from]=value().split(/=(.*)/s);if(id!=='linuxdo')throw Error('--platform knows linuxdo only');
+   result.platform={...result.platform,id,origin:from?new URL(from).origin:null};
+  }
+  else if(name==='--daily-platform')result.platform={...result.platform,daily:Number(value())};
+  else if(name==='--platform-sandbox')result.platform={...result.platform,sandbox:true};
   else throw Error('Unknown option '+name);
  }
  for(const key of ['port','daily','dailySignedIn','perMinute','delay'])if(result[key]!==undefined&&!(Number.isSafeInteger(result[key])&&result[key]>=0))throw Error('--'+key+' needs a whole number');
  if(result.models&&!result.models.length)throw Error('--models needs at least one name');
+ if(result.platform){
+  if(!result.platform.id)throw Error('--daily-platform and --platform-sandbox need --platform');
+  result.platform={appId:MOCK_APP_ID,daily:100,sandbox:false,...result.platform};
+  if(!(Number.isSafeInteger(result.platform.daily)&&result.platform.daily>=0))throw Error('--daily-platform needs a whole number');
+ }
  return result;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
@@ -359,5 +428,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const {port=8791,accountPages,...rest}=parsed;
  if(accountPages)rest.pages=await buildAccountPages({origin:'http://127.0.0.1:'+port});
  // Loopback only: this is a development aid, not a service.
- createMockServer(rest).listen(port,'127.0.0.1',()=>console.log(`Site services mock: http://127.0.0.1:${port}/api/ai/* and /api/account/*`+(rest.pages?`, pages at /account/`:'')));
+ createMockServer(rest).listen(port,'127.0.0.1',()=>console.log(`Site services mock: http://127.0.0.1:${port}/api/ai/* and /api/account/*`+(rest.pages?`, pages at /account/`:'')+(rest.platform?`, ${rest.platform.id} users at /api/ai/platform/${rest.platform.id}/chat`:'')));
 }
