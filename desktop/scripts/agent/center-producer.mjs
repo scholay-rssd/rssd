@@ -222,11 +222,12 @@ export function topicSignature(claim){
  return {runId:origin.runId||'topic:'+claim.id,agentId:origin.agentId,agentName:origin.agentName||origin.agentId,modelId:origin.modelId||null,modelName:origin.modelName||null,
   startedAt:origin.at||claim.createdAt||new Date(0).toISOString(),action:'topic',status:'completed',...(origin.workerId?{device:origin.workerId}:{})};
 }
-// The persona's part of the prompt. A voice only shapes expression, so it comes after the site's and the
+// The persona's part of the prompt. A voice gives the article its author's view and expression and never its
+// facts, so it comes after the site's and the
 // section's rules and before the order's own request, which is the more specific of the two.
 export function personaVoiceInstructions(snapshot){
  const voice=writingPersonaSnapshot(snapshot);
- return '本篇的写作人格（'+voice.preset.id+'）。它只影响怎么表达：语气、节奏、用词和取舍的口吻。它不改变事实、结构、必备要素和上面的任何规则；与规则或来源冲突时以规则和来源为准。下面“选题”和“要求”里写明的具体要求优先于人格。人格是虚构的，不要以它的名义声称真实经历、资历或关系，也不要在正文里提到人格本身。\n'+voice.developerInstructions;
+ return '本篇的写作人格（'+voice.preset.id+'）。下面是这位虚构作者的性情和背景。本篇留给作者判断的地方，从这个人的角度来定：以他的性情和处境，他会更看重什么、更担心什么、更相信哪一方、站在哪一边；语气和用词也随他。不同的作者对同一件事可以得出不同的结论，不必取折中。事实不因人格改变：不改动、不夸大、不补出来源里没有的事实，每个事实仍标来源；判断是作者的，不写成来源的意见。它不改变必备要素和上面的任何规则；与规则或来源冲突时以规则和来源为准。下面“选题”和“要求”里写明的具体要求优先于人格：单子没有留出判断的，照单子写。人格是虚构的，不要以它的名义声称真实经历、资历或关系，不用第一人称讲见闻，也不要在正文里提到人格本身或他的身份。\n'+voice.developerInstructions;
 }
 /** The short first turn where the section lets the writer choose: one candidate by ID with a reason, or none. */
 export function voiceChoicePrompt({claim,candidates}){
