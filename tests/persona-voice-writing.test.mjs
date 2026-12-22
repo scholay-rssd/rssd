@@ -56,7 +56,7 @@ test('the persona comes after the rules and before the order, and a prompt witho
  assert.equal(plain.includes('写作人格'),false);
  const part=personaVoiceInstructions(snapshots.P0002);
  assert.equal(voiced,plain.replace('选题：置信区间怎么读',part+'\n\n选题：置信区间怎么读'),'only the persona part is added');
- assert.ok(part.includes('Write as P0002'));assert.ok(/从这个人的角度来定/.test(part)&&/事实不因人格改变/.test(part)&&/照单子写/.test(part));
+ assert.ok(part.includes('Write as P0002'));assert.ok(/从这个人的角度来定/.test(part)&&/事实不因人格改变/.test(part)&&/照单子写/.test(part)&&/全文不用第一人称/.test(part));
  assert.doesNotMatch(voiced,/示例2|Example 2|Public name:/);
  const at=text=>voiced.indexOf(text);
  assert.ok(at('写作协议文字')<at('栏目规则文字')&&at('栏目规则文字')<at('品牌要求')&&at('品牌要求')<at('写作人格')&&at('写作人格')<at('本单的具体要求'));
