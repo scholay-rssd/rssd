@@ -15,6 +15,7 @@ button{border:1px solid var(--accent);border-radius:7px;background:var(--accent)
 button:disabled{opacity:.45;cursor:default}
 button.plain{background:transparent;color:var(--accent)}
 button.link{border:0;background:none;color:var(--accent);padding:0;font-size:13px}
+a.button{display:inline-block;border:1px solid var(--accent);border-radius:7px;padding:10px 20px}.others{margin:20px 0 0;padding:16px 0 0;border-top:1px dashed var(--line)}.others .hint{margin-bottom:0}
 .actions{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0 0}.links{display:flex;flex-wrap:wrap;gap:8px 20px;margin:18px 0 0}
 .code{display:flex;gap:10px;align-items:center;margin-top:6px}.code input{margin-top:0;flex:1;min-width:0}.code button{white-space:nowrap;padding:10px 14px}
 .sent{display:block;font-weight:400;color:var(--muted);font-size:13px}.sent:empty{display:none}.sent .error{margin:4px 0 0}
