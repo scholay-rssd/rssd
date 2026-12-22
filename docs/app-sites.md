@@ -294,6 +294,12 @@ Center 的 AI 模块只认一个上游：一个 OpenAI 兼容的地址。模型�
 客户端登录也能试：用 `--client ime=xsime://sign-in` 登记一个客户端（可以写多次），之后
 `/api/account/authorize*`、`/api/account/token*`、`/api/account/me` 和带令牌的 `/api/ai/*` 都照约定应答。
 
+加 `--identities linuxdo` 时多出「用 LINUX DO 登录」（方案同上，尚在提案中）：`GET /api/account/oauth/linuxdo/start` 和
+`…/callback` 两条跳转的路由，`POST /api/account/credentials`（没有邮箱的账号补邮箱和密码），`session` 应答里的 `providers` 和
+`account.identities`。假服务自己充当平台：授权页是 `/mock/oauth/linuxdo/authorize`，在那里填用户编号和用户名，填什么就是谁。
+出错时和 Center 一样跳回本站，地址里带 `account_error=错误码`。`--no-identity-create` 表示不给没绑定过的人建号。
+和 `--account-pages` 一起用，可以在浏览器里把登录、绑定、补邮箱、注销走一遍。
+
 加 `--platform linuxdo` 时多一条 `POST /api/ai/platform/linuxdo/chat`，是 linux.do 微应用调用的那条路（方案见
 `docs/app-platform-callers.md`，尚在提案中）：不带 cookie 和 CSRF 值，只认 `Authorization` 里论坛签名的令牌。假服务自己充当论坛，
 `POST /mock/platform/linuxdo/token`，请求体 `{"sub": "1001"}`，返回一枚用启动时生成的密钥签的令牌。

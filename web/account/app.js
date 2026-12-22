@@ -1,9 +1,25 @@
 // The account page of a site with no application of its own: sign in, register, change the password, delete
 // the account, and agree to a client application (an input method, a phone application) signing in with this account.
+// Where the site offers it, a visitor also signs in with an outside platform ("用 LINUX DO 登录"): a plain link to
+// the site's own /api/account/oauth/…/start, which sends the browser to the platform and back here.
 // The site forwards /api/account/* to the RSSD Center. Nothing is kept in the page but the CSRF value.
 const view=document.querySelector('#view'),BASE='/api/account/';
 const authorizing=/\/account\/authorize\/(?:index\.html)?$/.test(location.pathname);
 let csrf=null,account=null;
+// The platforms this page knows how to name. One the Center offers and the page does not know is not shown.
+const PLATFORMS={linuxdo:'LINUX DO'};
+// A platform sign-in comes back with only a code in the address; the words are here.
+const SIGN_IN_ERRORS={
+ account_identity_state:'登录请求已过期，请重新开始。',account_identity_denied:'登录没有完成：没有在对方的页面上同意。',account_identity_failed:'登录没有完成，请再试一次。',
+ account_identity_unavailable:'暂时连不上对方的服务，请稍后再试。',account_identity_inactive:'那个账号还没有激活，不能用来登录。',
+ account_identity_unknown:'那个账号还没有绑定本站的账号。请先用邮箱登录，再到账号页绑定。',account_identity_taken:'那个账号已经绑定了本站的另一个账号。',
+ account_identity_exists:'这个账号已经绑定了另一个同类账号。',account_registration_closed:'本站暂未开放注册。',account_sign_in_failed:'这个账号无法登录。',account_rate_limited:'操作过于频繁，请稍后再试。'};
+const identityName=item=>PLATFORMS[item.platform]+'：'+item.label;
+// What to call the signed-in account: its address, or who it is on the platform it came in through.
+const accountName=()=>account.email||account.identities.map(identityName).join('、')||'已登录的账号';
+// The start of a platform sign-in, coming back to this page as it is now.
+const startAddress=id=>BASE+'oauth/'+id+'/start?return='+encodeURIComponent(location.pathname+location.search);
+const platformLink=(id,text)=>el('a',{class:'button plain',href:startAddress(id),text});
 
 function el(tag,props,...children){
  const node=document.createElement(tag);
@@ -26,7 +42,9 @@ async function open(){
  if(!response.ok){const error=await failure(response);return response.status===404||error.code==='service_unavailable'?'off':'error';}
  const data=await response.json().catch(()=>null);
  if(typeof data?.csrf!=='string'||!data.csrf)return 'off';
- csrf=data.csrf;account={signedIn:Boolean(data.signedIn),email:data.account?.email||null,registration:Boolean(data.registration),emailCodes:Boolean(data.emailCodes)};return 'ready';
+ const known=list=>(Array.isArray(list)?list:[]).filter(item=>typeof item?.label==='string'&&Object.hasOwn(PLATFORMS,item?.platform));
+ csrf=data.csrf;account={signedIn:Boolean(data.signedIn),email:data.account?.email||null,registration:Boolean(data.registration),emailCodes:Boolean(data.emailCodes),
+  providers:(Array.isArray(data.providers)?data.providers:[]).filter(id=>Object.hasOwn(PLATFORMS,id)),identities:known(data.account?.identities)};return 'ready';
 }
 const send=(route,body)=>fetch(BASE+route,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'application/json','x-rssd-csrf':csrf},body:JSON.stringify(body||{})});
 async function call(route,body){
@@ -47,7 +65,7 @@ async function call(route,body){
 // Sign-in, sign-out and password calls answer with the new sign-in state.
 async function post(route,body){
  const data=await call(route,body);
- account={...account,signedIn:Boolean(data.signedIn),email:data.account?.email||null};
+ account={...account,signedIn:Boolean(data.signedIn),email:data.account?.email||null,identities:data.signedIn?account.identities:[]};
 }
 // The mailed-code field: the code and a button that mails one to the address in the same form. The Center
 // allows one mail a minute per address, so the button waits that long before it may be used again.
@@ -82,9 +100,9 @@ const newPassword=label=>[label,{type:'password',name:'password',autocomplete:'n
 
 // Signing in, registering and setting a password with a reset code share one box that redraws itself, so
 // it works the same on the account page and above a client's request.
-function signedOut(message){
+function signedOut(message,kind='notice'){
  const box=el('div');
- const draw=(mode,message)=>{
+ const draw=(mode,message,kind='notice')=>{
   const link=(text,next)=>el('button',{type:'button',class:'link',text,onclick:()=>draw(next)});
   const chosen={
    signIn:{title:'登录',action:'登录',fields:[EMAIL,['密码',{type:'password',name:'password',autocomplete:'current-password',maxlength:'200'}]],run:v=>post('sign-in',v).then(()=>render())},
@@ -98,10 +116,14 @@ function signedOut(message){
    reset:{title:'用重置码设新密码',action:'设新密码',hint:'忘记密码时，请联系站长取得重置码。重置码 24 小时内有效，只能用一次。',fields:[['重置码',{type:'text',name:'code',autocomplete:'off',spellcheck:'false',maxlength:'200'}],newPassword('新密码（至少 8 个字符）')],
     run:v=>post('password/reset',{code:v.code.trim(),password:v.password}).then(()=>draw('signIn','新密码已设好，请用它登录。'))}
   }[mode];
-  box.replaceChildren(card(el('h2',{text:chosen.title}),chosen.hint&&note(chosen.hint),message&&note(message,'notice'),form(chosen),
+  // Signing in and registering are one step with a platform: whoever has no account here yet gets one.
+  const others=['signIn','register'].includes(mode)&&account.providers.length>0&&el('div',{class:'others'},
+   ...account.providers.map(id=>platformLink(id,'用 '+PLATFORMS[id]+' 登录')),
+   note(account.registration?'第一次这样登录会为你建一个本站账号，不用另设密码。':'只有已经绑定过的账号能这样登录。'));
+  box.replaceChildren(card(el('h2',{text:chosen.title}),chosen.hint&&note(chosen.hint),message&&note(message,kind),form(chosen),others,
    el('p',{class:'links'},mode!=='signIn'&&link('已有账号，去登录','signIn'),mode==='signIn'&&account.registration&&link('还没有账号，去注册','register'),mode==='signIn'&&link('忘记密码',account.emailCodes?'mail':'reset'),mode==='mail'&&link('用站长给的重置码','reset'))));
  };
- draw('signIn',message);return box;
+ draw('signIn',message,kind);return box;
 }
 
 function signedIn(message){
@@ -117,6 +139,25 @@ function signedIn(message){
  const change=el('div',{},el('button',{type:'button',class:'plain',text:'更改密码',onclick:()=>change.replaceChildren(form({action:'更改密码',
   fields:[['现在的密码',{type:'password',name:'current',autocomplete:'current-password',maxlength:'200'}],newPassword('新密码（至少 8 个字符）')],
   run:v=>post('password',v).then(()=>render('密码已更改，其他设备和应用里的登录已全部退出。'))}))}));
+ // An account that came in through a platform has no address and no password until it sets them here.
+ const credentials=el('div',{},note('这个账号现在只能用 '+(account.identities.map(item=>PLATFORMS[item.platform]).join('、')||'第三方账号')+' 登录。那边的账号用不了的时候，这个账号也就进不来了，站长也没有办法帮你找回。设置邮箱和密码后，两种方式都能登录。'),
+  el('button',{type:'button',class:'plain',text:'设置邮箱和密码',onclick:()=>credentials.replaceChildren(form({action:'设置邮箱和密码',
+   fields:[EMAIL,account.emailCodes&&emailCode('register'),newPassword('密码（至少 8 个字符）')].filter(Boolean),
+   run:async v=>{const data=await call('credentials',account.emailCodes?{email:v.email,code:v.code.trim(),password:v.password}:{email:v.email,password:v.password});
+    account={...account,email:data.account?.email||null};render('邮箱和密码已设置，以后也可以用它们登录。');},
+   extra:[el('button',{type:'button',class:'plain',text:'取消',onclick:()=>render()})]}))}));
+ // Which platforms the account is linked to, and a way to link one the site offers. There is no unlinking yet.
+ const free=account.providers.filter(id=>!account.identities.some(item=>item.platform===id));
+ const linked=(account.identities.length>0||free.length>0)&&card(el('h2',{text:'第三方登录'}),
+  ...account.identities.map(item=>el('p',{class:'lead',text:'已绑定 '+identityName(item)})),
+  free.length>0&&el('div',{class:'others'},...free.map(id=>platformLink(id,'绑定 '+PLATFORMS[id])),note('绑定后，也可以用它登录这个账号。绑定之后暂时不能解除。')));
+ // Without a password, deleting needs a sign-in with the platform in the last ten minutes instead: the link starts one.
+ const again=()=>el('div',{},note('为了确认是你本人，请先重新登录一次，10 分钟内回到这里再注销。','warning'),el('div',{class:'others'},...account.identities.map(item=>platformLink(item.platform,'重新用 '+PLATFORMS[item.platform]+' 登录'))));
+ const removeNow=el('div',{},el('button',{type:'button',class:'plain danger',text:'注销账号',onclick:()=>removeNow.replaceChildren(
+  note('注销后，这个账号会立即永久删除，不能恢复：所有共用这个账号的网站和应用都无法再用它登录，已登录的设备和应用也会全部退出。以后再用同一个第三方账号登录，得到的是一个新账号。','warning'),
+  form({action:'永久注销账号',danger:true,fields:[],
+   run:()=>post('delete',{}).then(()=>show(signedOut('账号已注销。')),error=>{if(error.code!=='account_reauth_required')throw error;removeNow.replaceChildren(again());}),
+   extra:[el('button',{type:'button',class:'plain',text:'取消',onclick:()=>render()})]}))}));
  // Deleting asks for the password and says first what goes: the account is the pool's, so it goes for every site
  // and application that signs in with it, and it cannot be brought back.
  const remove=el('div',{},el('button',{type:'button',class:'plain danger',text:'注销账号',onclick:()=>remove.replaceChildren(
@@ -124,8 +165,9 @@ function signedIn(message){
   form({action:'永久注销账号',danger:true,fields:[['输入密码确认',{type:'password',name:'password',autocomplete:'current-password',maxlength:'200'}]],
    run:v=>post('delete',{password:v.password}).then(()=>show(signedOut('账号已注销。'))),
    extra:[el('button',{type:'button',class:'plain',text:'取消',onclick:()=>render()})]}))}));
- return [card(el('div',{class:'me'},el('span',{},el('b',{text:account.email}),allowance),out),status),card(el('h2',{text:'密码'}),message&&note(message,'notice'),change),
-  card(el('h2',{text:'注销账号'}),remove)];
+ return [card(el('div',{class:'me'},el('span',{},el('b',{text:accountName()}),allowance),out),status),
+  account.email?card(el('h2',{text:'密码'}),message&&note(message,'notice'),change):card(el('h2',{text:'邮箱和密码'}),message&&note(message,'notice'),credentials),
+  linked,card(el('h2',{text:'注销账号'}),account.email?remove:removeNow)].filter(Boolean);
 }
 
 // A client application's request, from the address. All five values or it is not a request.
@@ -136,12 +178,12 @@ function clientRequest(){
 }
 // The Center says which application is asking; one that is not listed for this site stops here and the
 // page never leaves for its address. Only then may the visitor agree or refuse.
-async function authorize(request){
+async function authorize(request,failed){
  let client;
  try{client=(await call('authorize/check',request)).client;}
  catch(error){return card(note(['account_client_unknown','account_invalid_request'].includes(error.code)?'这个登录请求无效，请回到应用重新开始。':error.message,'error'));}
  const name='「'+client.name+'」';
- if(!account.signedIn)return [card(el('p',{class:'lead',text:name+'想用你在本站的账号登录。请先登录，再决定是否同意。'})),signedOut()];
+ if(!account.signedIn)return [card(el('p',{class:'lead',text:name+'想用你在本站的账号登录。请先登录，再决定是否同意。'})),signedOut(failed,'error')];
  const leave=(address,text)=>{show(card(el('p',{class:'lead',role:'status',text})));location.assign(address);};
  const status=el('div');
  const agree=el('button',{type:'button',text:'同意并回到应用',onclick:async()=>{
@@ -153,16 +195,25 @@ async function authorize(request){
   const back=new URL(request.redirectUri);back.searchParams.set('error','access_denied');back.searchParams.set('state',request.state);
   leave(back.toString(),'已取消，正在回到应用。之后可以关闭这个页面。');
  }});
- return card(el('h2',{text:name+'请求登录'}),el('p',{class:'lead'},'同意后，'+name+'可以用 ',el('b',{text:account.email}),' 这个账号使用本站的服务。它看不到你的密码。'),
+ return card(el('h2',{text:name+'请求登录'}),el('p',{class:'lead'},'同意后，'+name+'可以用 ',el('b',{text:accountName()}),' 这个账号使用本站的服务。它看不到你的密码。'),
   note('如果你没有在那个应用里点过登录，请选取消。'),status,el('div',{class:'actions'},agree,refuse));
 }
 
-// Draws the page for the present state. `message` is shown once to a signed-in visitor.
-async function render(message){
- if(!authorizing)return show(...[account.signedIn?signedIn(message):signedOut()].flat());
+// What a platform sign-in that did not work left in the address. Read once and taken out of the address, so that
+// reloading or sharing the page does not show it again.
+function signInError(){
+ const query=new URLSearchParams(location.search),code=query.get('account_error');
+ if(!code)return null;
+ query.delete('account_error');const rest=query.toString();
+ globalThis.history?.replaceState?.(null,'',location.pathname+(rest?'?'+rest:''));
+ return SIGN_IN_ERRORS[code]||'登录没有完成，请再试一次。';
+}
+// Draws the page for the present state. `message` is shown once; `failed` is what a platform sign-in left behind.
+async function render(message,failed){
+ if(!authorizing)return show(...[account.signedIn?signedIn(message):signedOut(failed,'error')].flat());
  const request=clientRequest();
  if(!request)return show(card(note('这个登录请求不完整，请回到应用重新开始。','error')));
- show(note('正在确认登录请求…'));show(...[await authorize(request)].flat());
+ show(note('正在确认登录请求…'));show(...[await authorize(request,failed)].flat());
 }
 async function start(){
  const site=document.body.dataset.siteName;
@@ -172,6 +223,9 @@ async function start(){
  const status=await open();
  if(status==='off')return show(card(el('p',{class:'lead',text:'本站尚未开放登录。'})));
  if(status==='error')return show(card(el('p',{class:'lead',text:'暂时无法确认登录状态。'}),el('div',{class:'actions'},el('button',{type:'button',class:'plain',text:'再试一次',onclick:start}))));
- await render();
+ const failed=signInError();
+ // Signed in all the same (linking a platform to this account did not work): the reason goes above the page.
+ if(failed&&account.signedIn&&!authorizing)return show(card(note(failed,'error')),...signedIn());
+ await render(undefined,failed);
 }
 start();

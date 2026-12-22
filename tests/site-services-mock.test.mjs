@@ -75,7 +75,7 @@ test('the mock registers, signs in and out, and counts a signed-in visitor again
  };
  const ask=()=>fetch(base+'/api/ai/chat',{method:'POST',headers:headers(),body:JSON.stringify({messages:[{role:'user',content:'问'}]})});
  // The account routes share the visitor cookie and its token with the AI routes.
- assert.deepEqual(await (await call('session')).json(),{csrf:b.session.csrf,signedIn:false,account:null,registration:true,emailCodes:false});
+ assert.deepEqual(await (await call('session')).json(),{csrf:b.session.csrf,signedIn:false,account:null,registration:true,emailCodes:false,providers:[]});
  assert.equal((await ask()).status,200);await failure(await ask(),'ai_daily_limit');
  await failure(await call('register',{email:'reader',password:'long enough'}),'account_invalid_email');
  await failure(await call('register',{email:'reader@mail.example',password:'short'}),'account_invalid_password');
@@ -83,7 +83,7 @@ test('the mock registers, signs in and out, and counts a signed-in visitor again
  const made=await call('register',{email:' Reader@Mail.Example ',password:'long enough'});
  assert.equal(made.status,201);assert.deepEqual(await made.json(),{signedIn:true,account:{email:'reader@mail.example'}});
  for(const attr of ['HttpOnly','SameSite=Lax','Path=/'])assert(made.headers.get('set-cookie').includes(attr));
- assert.deepEqual((await (await call('session')).json()).account,{email:'reader@mail.example'});
+ assert.deepEqual((await (await call('session')).json()).account,{email:'reader@mail.example',identities:[]});
  const signedIn=await (await fetch(base+'/api/ai/session',{headers:headers()})).json();
  assert.equal(signedIn.signedIn,true);assert.equal(signedIn.limit,2);assert.equal(signedIn.remaining,2);
  assert.equal((await ask()).status,200);assert.equal((await ask()).status,200);await failure(await ask(),'ai_daily_limit');
@@ -281,4 +281,79 @@ test('the sandbox channel is let in only with the switch, and the route is absen
  const plain=await start(t);
  assert.equal((await fetch(plain.base+'/api/ai/platform/linuxdo/chat',{method:'POST',body:'{}'})).status,404);
  assert.equal((await fetch(plain.base+'/mock/platform/linuxdo/token',{method:'POST',body:'{}'})).status,404);
+});
+
+// A browser at the mock: it keeps cookies and follows no redirect by itself.
+function visitor(base,session){
+ const jar=new Map(session?[session.cookie.split('=')]:[]);
+ const keep=response=>{for(const set of response.headers.getSetCookie()){const [pair]=set.split(';'),at=pair.indexOf('='),name=pair.slice(0,at);if(/Max-Age=0/.test(set))jar.delete(name);else jar.set(name,pair.slice(at+1));}return response;};
+ const cookie=()=>[...jar].map(([name,value])=>name+'='+value).join('; ');
+ const get=async path=>keep(await fetch(base+path,{headers:{cookie:cookie()},redirect:'manual'}));
+ const post=async(route,body,csrf)=>keep(await fetch(base+'/api/account/'+route,{method:'POST',headers:{'content-type':'application/json',cookie:cookie(),'x-rssd-csrf':csrf},body:JSON.stringify(body)}));
+ // The whole trip: to the platform, agreeing there as `who`, and back. Answers the last redirect.
+ const through=async(who,from='')=>{
+  const started=await get('/api/account/oauth/linuxdo/start'+from),state=new URL(started.headers.get('location'),base).searchParams.get('state');
+  const agreed=await get('/mock/oauth/linuxdo/approve?'+new URLSearchParams({state,sub:who.sub,name:who.name}));
+  return get(agreed.headers.get('location'));
+ };
+ return {jar,get,post,through,session:async()=>(await get('/api/account/session')).json()};
+}
+test('with identities the mock signs a visitor in through its own stand-in for the platform',async t=>{
+ const {base,open}=await start(t,{identities:['linuxdo']}),opened=await open(),b=visitor(base,opened),csrf=opened.session.csrf;
+ assert.deepEqual((await b.session()).providers,['linuxdo']);
+ // The start sends the browser to the consent page with a state, and keeps the state in a short cookie.
+ const started=await b.get('/api/account/oauth/linuxdo/start?return=%2Fapps%2Fdivination%2F%3Ftab%3Dme');
+ assert.equal(started.status,302);const consent=new URL(started.headers.get('location'),base);
+ assert.equal(consent.pathname,'/mock/oauth/linuxdo/authorize');assert.equal(consent.searchParams.get('redirect_uri'),'/api/account/oauth/linuxdo/callback');
+ for(const attr of ['rssd-oauth-mock=','HttpOnly','SameSite=Lax','Max-Age=600'])assert(started.headers.get('set-cookie').includes(attr),attr);
+ const page=await b.get(consent.pathname+consent.search);assert.equal(page.status,200);assert.match(await page.text(),/假的授权页/);
+ const agreed=await b.get('/mock/oauth/linuxdo/approve?'+new URLSearchParams({state:consent.searchParams.get('state'),sub:'1001',name:'neo'}));
+ assert.match(agreed.headers.get('location'),/^\/api\/account\/oauth\/linuxdo\/callback\?code=mock_code_[0-9a-f]+&state=/);
+ const back=await b.get(agreed.headers.get('location'));
+ assert.equal(back.status,302);assert.equal(back.headers.get('location'),'/apps/divination/?tab=me');assert(b.jar.has('rssd-account-mock'));assert(!b.jar.has('rssd-oauth-mock'));
+ // An account with no address and no password, known by who it is there.
+ assert.deepEqual((await b.session()).account,{email:null,identities:[{platform:'linuxdo',label:'neo'}]});
+ await failure(await b.post('password',{current:'',password:'long enough'},csrf),'account_no_password');
+ // A code works once, and only in the browser that started.
+ await failure(await fetch(base+agreed.headers.get('location'),{redirect:'manual'}).then(r=>({status:403,json:async()=>({error:{code:new URL(r.headers.get('location'),base).searchParams.get('account_error'),message:'登录请求已过期，请重新开始'}})})),'account_identity_state');
+ const other=visitor(base,await open());assert.equal((await other.through({sub:'1001',name:'the-one'})).headers.get('location'),'/account/');
+ assert.deepEqual((await other.session()).account,{email:null,identities:[{platform:'linuxdo',label:'the-one'}]});
+ const denied=await other.get('/api/account/oauth/linuxdo/callback?error=access_denied&state=x');assert.match(denied.headers.get('location'),/^\/account\/\?account_error=account_identity_state$/);
+ // It adds an address and a password, once, and then signs in either way.
+ const taken=visitor(base,await open()),takenSession=await taken.session();await taken.post('register',{email:'held@mail.example',password:'long enough'},takenSession.csrf);
+ await failure(await b.post('credentials',{email:'held@mail.example',password:'long enough'},csrf),'account_email_taken');
+ const added=await b.post('credentials',{email:'neo@mail.example',password:'long enough'},csrf);
+ assert.deepEqual(await added.json(),{signedIn:true,account:{email:'neo@mail.example',identities:[{platform:'linuxdo',label:'the-one'}]}});
+ await failure(await b.post('credentials',{email:'again@mail.example',password:'long enough'},csrf),'account_credentials_set');
+ assert.equal((await other.session()).account.email,'neo@mail.example','the other browser is the same account');
+ const third=visitor(base,await open()),thirdSession=await third.session();
+ assert.equal((await third.post('sign-in',{email:'neo@mail.example',password:'long enough'},thirdSession.csrf)).status,201);
+ // An account with a password links the platform to itself; an identity is one account's only.
+ assert.match((await taken.through({sub:'1001',name:'neo'})).headers.get('location'),/account_error=account_identity_taken$/);
+ assert.equal((await taken.through({sub:'2002',name:'trinity'})).headers.get('location'),'/account/');
+ assert.deepEqual((await taken.session()).account,{email:'held@mail.example',identities:[{platform:'linuxdo',label:'trinity'}]});
+ assert.match((await taken.through({sub:'3003',name:'smith'})).headers.get('location'),/account_error=account_identity_exists$/);
+ // A return that leaves the site is not followed.
+ const away=visitor(base,await open());assert.equal((await away.through({sub:'4004',name:'cypher'},'?return=https%3A%2F%2Fevil.example%2F')).headers.get('location'),'/account/');
+});
+test('the mock deletes an account without a password only just after a platform sign-in, and keeps strangers out where told',async t=>{
+ let at=Date.parse('2026-12-22T04:00:00Z');
+ const {base,open}=await start(t,{identities:['linuxdo'],now:()=>at}),opened=await open(),b=visitor(base,opened),csrf=opened.session.csrf;
+ await b.through({sub:'1001',name:'neo'});at+=10*60000+1;
+ await failure(await b.post('delete',{},csrf),'account_reauth_required');
+ // Signing in with the platform again, while signed in, is what makes it fresh.
+ assert.equal((await b.through({sub:'1001',name:'neo'})).headers.get('location'),'/account/');
+ assert.deepEqual(await (await b.post('delete',{},csrf)).json(),{deleted:true,signedIn:false,account:null});
+ assert.equal((await b.session()).signedIn,false);
+ // The same person afterwards is a new account, with no address again.
+ await b.through({sub:'1001',name:'neo'});assert.deepEqual((await b.session()).account,{email:null,identities:[{platform:'linuxdo',label:'neo'}]});
+ // Registration closed, or making accounts off: only someone already linked gets in.
+ const closed=await start(t,{identities:['linuxdo'],registration:false}),c=visitor(closed.base,await closed.open());
+ assert.match((await c.through({sub:'1',name:'a'})).headers.get('location'),/account_error=account_registration_closed$/);
+ const linkedOnly=await start(t,{identities:['linuxdo'],identityCreate:false}),d=visitor(linkedOnly.base,await linkedOnly.open());
+ assert.match((await d.through({sub:'1',name:'a'})).headers.get('location'),/account_error=account_identity_unknown$/);
+ // Without the option none of it is there.
+ const plain=await start(t);
+ await failure(await fetch(plain.base+'/api/account/oauth/linuxdo/start',{redirect:'manual'}),'service_unavailable');
+ assert.equal((await fetch(plain.base+'/mock/oauth/linuxdo/authorize')).status,404);
 });

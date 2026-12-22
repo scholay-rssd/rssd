@@ -54,7 +54,7 @@ function fakePage({path,search='',answers}){
   addEventListener(name,listener){this.listeners[name]=listener;}
   find(test){for(const child of this.children){if(typeof child==='string')continue;if(test(child))return child;const found=child.find(test);if(found)return found;}return null;}
  }
- const ids={view:new Node('div'),site:new Node('p'),title:new Node('h1'),lead:new Node('p')},body=new Node('body'),calls=[],left=[];
+ const ids={view:new Node('div'),site:new Node('p'),title:new Node('h1'),lead:new Node('p')},body=new Node('body'),calls=[],left=[],replaced=[];
  body.dataset.siteName='Demo';
  const document={querySelector:selector=>ids[selector.slice(1)],createElement:tag=>new Node(tag),body,documentElement:{style:{setProperty(){}}}};
  const location={pathname:path,search,assign:address=>left.push(address)};
@@ -64,8 +64,10 @@ function fakePage({path,search='',answers}){
   const [status,data]=typeof answer==='function'?answer(body):answer;return new Response(JSON.stringify(data),{status});
  };
  const button=text=>ids.view.find(node=>node.tag==='button'&&node.textContent===text);
+ const link=text=>ids.view.find(node=>node.tag==='a'&&node.textContent===text);
+ const history={replaceState:(state,title,address)=>replaced.push(address)};
  const settle=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
- return {context:{document,location,fetch,URL,URLSearchParams,FormData:class{},Response,console},view:ids.view,title:ids.title,calls,left,button,settle};
+ return {context:{document,location,fetch,history,URL,URLSearchParams,FormData:class{},Response,console},view:ids.view,title:ids.title,calls,left,replaced,button,link,settle};
 }
 const script=await readFile(new URL('../web/account/app.js',import.meta.url),'utf8');
 const request='?client_id=ime&redirect_uri=xsime%3A%2F%2Fsign-in&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=state-0123456789';
@@ -158,4 +160,74 @@ test('the mock serves the pages under a policy of the site\'s own files',async t
  assert.equal((await fetch(base+'/account/other')).status,404);
  const bare=createMockServer();await new Promise(resolve=>bare.listen(0,'127.0.0.1',resolve));t.after(()=>bare.close());
  assert.equal((await fetch('http://127.0.0.1:'+bare.address().port+'/account/')).status,404);
+});
+
+// A form with no fields to read, sent the way a click on its button sends it.
+const submit=async(page,text)=>{
+ page.context.FormData=class{[Symbol.iterator](){return [][Symbol.iterator]();}};
+ const form=page.view.find(node=>node.tag==='form'&&node.find(child=>child.tag==='button'&&child.textContent===text));
+ await form.listeners.submit({preventDefault(){}});await page.settle();
+};
+const START='/api/account/oauth/linuxdo/start?return=';
+test('a site that offers a platform shows the way in as a plain link back to this page',async()=>{
+ const out=more=>[200,{csrf:'c1',signedIn:false,registration:true,providers:['linuxdo','unheard-of'],...more}];
+ let page=await run({path:'/account/',answers:{'/api/account/session':out()}});
+ // A link to the site's own address, nothing loaded from the platform, and nothing for a platform the page does not know.
+ assert.equal(page.link('用 LINUX DO 登录').attributes.href,START+encodeURIComponent('/account/'));assert.match(page.view.textContent,/第一次这样登录会为你建一个本站账号/);
+ assert.doesNotMatch(page.view.textContent,/unheard-of/);
+ await page.button('还没有账号，去注册').listeners.click();assert.ok(page.link('用 LINUX DO 登录'));
+ await page.button('已有账号，去登录').listeners.click();await page.button('忘记密码').listeners.click();assert.equal(page.link('用 LINUX DO 登录'),null);
+ page=await run({path:'/account/',answers:{'/api/account/session':out({registration:false})}});
+ assert.ok(page.link('用 LINUX DO 登录'));assert.match(page.view.textContent,/只有已经绑定过的账号能这样登录/);
+ page=await run({path:'/account/',answers:{'/api/account/session':[200,{csrf:'c1',signedIn:false,registration:true}]}});
+ assert.equal(page.link('用 LINUX DO 登录'),null);assert.doesNotMatch(page.view.textContent,/LINUX DO/);
+ // On a client's request the link comes back to the request, whole.
+ page=await run({path:'/account/authorize/',search:request,answers:{'/api/account/session':out(),'/api/account/authorize/check':[201,{client:{id:'ime',name:'犀术输入法'},signedIn:false}]}});
+ assert.equal(page.link('用 LINUX DO 登录').attributes.href,START+encodeURIComponent('/account/authorize/'+request));
+});
+
+test('a platform sign-in that did not work is explained once and leaves the address clean',async()=>{
+ const out=[200,{csrf:'c1',signedIn:false,registration:true,providers:['linuxdo']}];
+ let page=await run({path:'/account/',search:'?account_error=account_identity_unknown',answers:{'/api/account/session':out}});
+ assert.match(page.view.textContent,/还没有绑定本站的账号/);assert.deepEqual(page.replaced,['/account/']);
+ const shown=page.view.find(node=>node.className==='error');assert.equal(shown.attributes.role,'alert');
+ page=await run({path:'/account/',search:'?account_error=something_new',answers:{'/api/account/session':out}});
+ assert.match(page.view.textContent,/登录没有完成，请再试一次/);
+ // The rest of the address stays: a client's request is still a request.
+ page=await run({path:'/account/authorize/',search:request+'&account_error=account_registration_closed',answers:{'/api/account/session':out,'/api/account/authorize/check':[201,{client:{id:'ime',name:'犀术输入法'},signedIn:false}]}});
+ assert.match(page.view.textContent,/本站暂未开放注册/);assert.deepEqual(page.replaced,['/account/authorize/'+request]);assert.ok(page.button('登录'));
+ // Linking that did not work leaves the visitor signed in, with the reason above the page.
+ page=await run({path:'/account/',search:'?account_error=account_identity_taken',answers:{'/api/account/session':[200,{csrf:'c1',signedIn:true,account:{email:'reader@example.test',identities:[]},registration:true,providers:['linuxdo']}]}});
+ assert.match(page.view.textContent,/已经绑定了本站的另一个账号/);assert.ok(page.button('退出'));assert.ok(page.link('绑定 LINUX DO'));
+});
+
+test('an account links a platform, and one that came in through a platform sets an address or is deleted without a password',async()=>{
+ const withEmail=[200,{csrf:'c1',signedIn:true,account:{email:'reader@example.test',identities:[]},registration:true,providers:['linuxdo']}];
+ let page=await run({path:'/account/',answers:{'/api/account/session':withEmail}});
+ assert.equal(page.link('绑定 LINUX DO').attributes.href,START+encodeURIComponent('/account/'));assert.match(page.view.textContent,/暂时不能解除/);assert.ok(page.button('更改密码'));
+ page=await run({path:'/account/',answers:{'/api/account/session':[200,{csrf:'c1',signedIn:true,account:{email:'reader@example.test',identities:[{platform:'linuxdo',label:'neo'}]},registration:true,providers:['linuxdo']}]}});
+ assert.match(page.view.textContent,/已绑定 LINUX DO：neo/);assert.equal(page.link('绑定 LINUX DO'),null);
+ // A site that offers no platform and an account linked to none: nothing about it.
+ page=await run({path:'/account/',answers:{'/api/account/session':signedIn}});assert.doesNotMatch(page.view.textContent,/第三方登录/);
+
+ // No address: named by who it is there, no password to change, and a plain warning about getting back in.
+ const bare=[200,{csrf:'c1',signedIn:true,account:{email:null,identities:[{platform:'linuxdo',label:'neo'}]},registration:true,providers:['linuxdo']}];
+ let deletes=0;
+ page=await run({path:'/account/',answers:{'/api/account/session':bare,'/api/account/delete':()=>++deletes===1?[403,{error:{code:'account_reauth_required',message:'请先重新登录一次，再注销账号'}}]:[201,{deleted:true,signedIn:false,account:null}]}});
+ assert.match(page.view.textContent,/LINUX DO：neo/);assert.equal(page.button('更改密码'),null);assert.match(page.view.textContent,/站长也没有办法帮你找回/);
+ await page.button('设置邮箱和密码').listeners.click();assert.ok(page.view.find(node=>node.tag==='input'&&node.attributes.name==='email'));assert.ok(page.view.find(node=>node.tag==='input'&&node.attributes.name==='password'));
+ await page.button('取消').listeners.click();await page.settle();
+ // Deleting asks for no password. Too long after the platform sign-in, it asks for that sign-in again.
+ await page.button('注销账号').listeners.click();
+ assert.match(page.view.textContent,/立即永久删除，不能恢复/);assert.match(page.view.textContent,/得到的是一个新账号/);assert.doesNotMatch(page.view.textContent,/输入密码确认/);
+ await submit(page,'永久注销账号');
+ assert.deepEqual(page.calls.at(-1),{url:'/api/account/delete',method:'POST',csrf:'c1',body:{}});
+ assert.match(page.view.textContent,/请先重新登录一次，10 分钟内回到这里再注销/);assert.equal(page.link('重新用 LINUX DO 登录').attributes.href,START+encodeURIComponent('/account/'));
+ // Fresh from the platform, it goes.
+ page=await run({path:'/account/',answers:{'/api/account/session':bare,'/api/account/delete':[201,{deleted:true,signedIn:false,account:null}]}});
+ await page.button('注销账号').listeners.click();await submit(page,'永久注销账号');
+ assert.match(page.view.textContent,/账号已注销/);assert.ok(page.button('登录'));
+ // With mailed codes, the address it adds is proved first.
+ page=await run({path:'/account/',answers:{'/api/account/session':[200,{...bare[1],emailCodes:true}]}});
+ await page.button('设置邮箱和密码').listeners.click();assert.ok(page.button('发送验证码'));
 });

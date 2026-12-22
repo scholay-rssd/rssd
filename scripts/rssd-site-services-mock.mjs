@@ -7,6 +7,7 @@
 //        [--client ime=xsime://sign-in]
 //        [--daily 3] [--daily-signed-in 30] [--per-minute 10] [--delay 40] [--models fast,deep] [--own-key]
 //        [--no-registration] [--email-codes] [--account-pages]
+//        [--identities linuxdo] [--no-identity-create]
 //        [--platform linuxdo[=http://127.0.0.1:5187]] [--daily-platform 100] [--platform-sandbox]
 //
 // Point the application's dev server at it (proxy /api to this port), or give --origin so a page
@@ -18,6 +19,9 @@
 // mailing it, and GET /mock/email-code?email=…&purpose=… returns the latest one.
 // --account-pages also serves the engine's account pages at /account/ and /account/authorize/, so a
 // client application can be taken through a whole sign-in in a browser without a site.
+// --identities linuxdo adds sign-in with an outside platform ("用 LINUX DO 登录", docs/app-platform-callers.md):
+// GET /api/account/oauth/linuxdo/start and …/callback, both redirects, and POST /api/account/credentials.
+// The mock is the platform too: its consent page is /mock/oauth/linuxdo/authorize, where you type who you are there.
 // --platform linuxdo adds POST /api/ai/platform/linuxdo/chat, the route a linux.do mini app calls
 // (docs/app-platform-callers.md): no cookie and no CSRF value, only `Authorization: Bearer <token>`
 // signed by the forum. The mock is its own forum: POST /mock/platform/linuxdo/token
@@ -56,6 +60,10 @@ export const ERRORS={
  account_sign_in_failed:[401,'邮箱或密码不正确'],account_sign_in_required:[401,'请先登录'],account_wrong_password:[403,'当前密码不正确'],
  account_reset_code_invalid:[403,'重置码无效或已过期'],account_email_code_invalid:[403,'验证码不正确或已过期'],account_email_codes_off:[403,'本站暂不发送邮件验证码'],account_rate_limited:[429,'操作过于频繁，请稍后再试'],
  platform_auth_failed:[401,'授权校验没有通过，请刷新页面后再试'],platform_auth_unavailable:[503,'暂时无法校验授权，请稍后再试'],
+ account_no_password:[409,'这个账号还没有设置密码'],account_credentials_set:[409,'这个账号已经有邮箱和密码'],account_reauth_required:[403,'请先重新登录一次，再注销账号'],
+ account_identity_state:[403,'登录请求已过期，请重新开始'],account_identity_denied:[403,'LINUX DO 登录没有完成'],account_identity_failed:[502,'LINUX DO 登录没有完成，请再试一次'],
+ account_identity_unknown:[403,'这个 LINUX DO 账号还没有绑定本站的账号，请先用邮箱登录，再到账号页绑定'],account_identity_taken:[409,'这个 LINUX DO 账号已经绑定了本站的另一个账号'],
+ account_identity_exists:[409,'这个账号已经绑定了另一个 LINUX DO 账号'],
  account_client_unknown:[400,'这个应用没有在本站登记'],account_grant_invalid:[400,'请重新登录'],account_token_invalid:[401,'登录已过期'],
 };
 const MESSAGES_ERRORS={400:'invalid_request_error',401:'authentication_error',403:'permission_error',404:'not_found_error',413:'request_too_large',429:'rate_limit_error',503:'overloaded_error'};
@@ -63,11 +71,18 @@ class Refusal extends Error{constructor(code){super(ERRORS[code][1]);this.code=c
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const text=content=>typeof content==='string'?content:Array.isArray(content)?content.map(part=>typeof part?.text==='string'?part.text:'').join(''):'';
 
-export function createMockServer({origin=null,daily=3,dailySignedIn=30,registration=true,emailCodes=false,clients=[],accessSeconds=3600,perMinute=10,delay=40,models=['mock-model'],ownKey=false,maxBodyBytes=1048576,pages=null,platform=null,now=Date.now}={}){
+export function createMockServer({origin=null,daily=3,dailySignedIn=30,registration=true,emailCodes=false,clients=[],accessSeconds=3600,perMinute=10,delay=40,models=['mock-model'],ownKey=false,maxBodyBytes=1048576,pages=null,platform=null,identities=[],identityCreate=true,now=Date.now}={}){
  const secret=randomBytes(32),sign=value=>createHmac('sha256',secret).update(value).digest('hex');
  const used=new Map(),recent=new Map(),accounts=new Map(),sessions=new Map(),codes=new Map(),failures=new Map(),mailed=new Map();
  // A client's sign-ins: codes waiting to be traded, and the tokens it holds.
  const grants=new Map(),held=new Set();
+ // Sign-in with an outside platform. An account is kept under its address; one made by a platform sign-in has
+ // none yet and is kept under "platform:number" until it adds one. links: platform user -> account, with the name there.
+ // fresh: when a session was started by a platform sign-in. offered: codes the mock's own consent page has handed out.
+ const links=new Map(),fresh=new Map(),offered=new Map(),OAUTH_COOKIE='rssd-oauth-mock';
+ const emailOf=key=>key.includes('@')?key:null;
+ const identitiesOf=key=>[...links].filter(([,link])=>link.account===key).map(([id,link])=>({platform:id.split(':')[0],label:link.label}));
+ const shown=key=>({email:emailOf(key)});
  const day=()=>new Date(now()).toISOString().slice(0,10);
  const cookie=(request,name)=>(request.headers.cookie||'').split(/;\s*/).find(part=>part.startsWith(name+'='))?.slice(name.length+1)||'';
  const visitorOf=request=>{
@@ -192,10 +207,10 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
  };
  const setPassword=(email,secret)=>{const salt=randomBytes(16).toString('hex');accounts.set(email,{salt,hash:digest(salt,secret)});for(const [token,owner] of sessions)if(owner===email)sessions.delete(token);for(const item of held)if(item.email===email)held.delete(item);for(const [code,grant] of grants)if(grant.email===email)grants.delete(code);};
  // Deleting an account, as at the Center: the account, its sessions, client tokens, codes and mailed codes.
- const forget=email=>{accounts.delete(email);for(const [token,owner] of sessions)if(owner===email)sessions.delete(token);for(const item of held)if(item.email===email)held.delete(item);
+ const forget=email=>{accounts.delete(email);for(const [id,link] of links)if(link.account===email)links.delete(id);for(const [token,owner] of sessions)if(owner===email)sessions.delete(token);for(const item of held)if(item.email===email)held.delete(item);
   for(const [code,grant] of grants)if(grant.email===email)grants.delete(code);for(const [code,owner] of codes)if(owner===email)codes.delete(code);for(const key of mailed.keys())if(key.endsWith(':'+email))mailed.delete(key);};
- const matches=(email,secret)=>{const account=accounts.get(email);return Boolean(account)&&typeof secret==='string'&&equal(account.hash,digest(account.salt,secret));};
- const signedInAs=email=>{const token='rssd_acct_'+randomBytes(32).toString('base64url');sessions.set(token,email);return {'Set-Cookie':`${ACCOUNT_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=5184000`};};
+ const matches=(email,secret)=>{const account=accounts.get(email);return Boolean(account?.hash)&&typeof secret==='string'&&equal(account.hash,digest(account.salt,secret));};
+ const signedInAs=(email,via=false)=>{const token='rssd_acct_'+randomBytes(32).toString('base64url');sessions.set(token,email);if(via)fresh.set(token,now());return {'Set-Cookie':`${ACCOUNT_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=5184000`};};
  const signedOut={'Set-Cookie':`${ACCOUNT_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`};
  const account=(request,response,route,raw)=>{
   let visitor=visitorOf(request);
@@ -203,15 +218,15 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    const headers={};
    if(!visitor){visitor=randomBytes(24).toString('hex');headers['Set-Cookie']=`${COOKIE}=${visitor}.${sign('cookie:'+visitor)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`;}
    const email=accountOf(request);
-   return json(request,response,200,{csrf:sign('csrf:'+visitor),signedIn:Boolean(email),account:email?{email}:null,registration,emailCodes},headers);
+   return json(request,response,200,{csrf:sign('csrf:'+visitor),signedIn:Boolean(email),account:email?{...shown(email),identities:identitiesOf(email)}:null,registration,emailCodes,providers:identities},headers);
   }
-  if(request.method==='GET'&&route==='me'){const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');return json(request,response,200,{account:{email:found.email},client:{id:found.clientId}});}
+  if(request.method==='GET'&&route==='me'){const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');return json(request,response,200,{account:shown(found.email),client:{id:found.clientId}});}
   if(request.method!=='POST')return false;
   // The client's own calls: no cookie and no page.
   // `spent` holds the refresh tokens this sign-in has used up, through every refresh.
   const issue=(email,clientId,spent=[])=>{
    const item={email,clientId,spent,access:'rssd_at_'+randomBytes(32).toString('base64url'),refresh:'rssd_rt_'+randomBytes(32).toString('base64url'),accessExpires:now()+accessSeconds*1000};
-   held.add(item);return {tokenType:'Bearer',accessToken:item.access,expiresIn:accessSeconds,refreshToken:item.refresh,account:{email}};
+   held.add(item);return {tokenType:'Bearer',accessToken:item.access,expiresIn:accessSeconds,refreshToken:item.refresh,account:shown(email)};
   };
   if(route==='token'){
    let body;try{body=JSON.parse(raw.toString('utf8'));}catch{throw new Refusal('account_invalid_request');}
@@ -239,7 +254,8 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
   // Deleting an account from a client: its access token names the account, no page and no cookie.
  if(route==='delete'&&/^Bearer /i.test(request.headers.authorization||'')){
   const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');
-  const body=fields(raw,['password']);if(!matches(found.email,body.password))throw new Refusal('account_wrong_password');
+  const body=fields(raw,['password']);if(!accounts.get(found.email).hash)throw new Refusal('account_reauth_required');
+  if(!matches(found.email,body.password))throw new Refusal('account_wrong_password');
   forget(found.email);return json(request,response,201,{deleted:true,signedIn:false,account:null});
  }
  if(!visitor||!equal(request.headers['x-rssd-csrf'],sign('csrf:'+visitor))||origin&&request.headers.origin&&request.headers.origin!==origin)throw new Refusal('account_session_required');
@@ -248,7 +264,7 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    if(!client||!client.redirectUris.includes(body.redirectUri))throw new Refusal('account_client_unknown');
    if(body.codeChallengeMethod!=='S256'||!/^[-_A-Za-z0-9]{43}$/.test(body.codeChallenge||'')||!/^[-._~A-Za-z0-9]{8,200}$/.test(body.state||''))throw new Refusal('account_invalid_request');
    const email=accountOf(request);
-   if(route==='authorize/check')return json(request,response,201,{client:{id:client.id,name:client.name},signedIn:Boolean(email),account:email?{email}:null});
+   if(route==='authorize/check')return json(request,response,201,{client:{id:client.id,name:client.name},signedIn:Boolean(email),account:email?shown(email):null});
    if(!email)throw new Refusal('account_sign_in_required');
    const code='rssd_code_'+randomBytes(32).toString('base64url'),callback=new URL(body.redirectUri);
    grants.set(code,{email,clientId:client.id,redirectUri:body.redirectUri,challenge:body.codeChallenge,expires:now()+5*MINUTE});
@@ -266,7 +282,8 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    if(!emailCodes)throw new Refusal('account_email_codes_off');
    const body=fields(raw,['email','purpose']),email=address(body.email);
    if(!['register','reset'].includes(body.purpose))throw new Refusal('account_invalid_request');
-   if(body.purpose==='register'&&!registration)throw new Refusal('account_registration_closed');
+   // An account that has no address yet may confirm the one it is adding, also where registration is closed.
+   if(body.purpose==='register'&&!registration&&!(accountOf(request)&&!emailOf(accountOf(request))))throw new Refusal('account_registration_closed');
    if(body.purpose==='register'&&accounts.has(email))throw new Refusal('account_email_taken');
    if(body.purpose==='register'||accounts.has(email)){
     const code=String(randomBytes(4).readUInt32BE()%1000000).padStart(6,'0');
@@ -289,17 +306,33 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    if(!matches(email,body.password)){failures.set(email,[...failed,now()]);throw new Refusal('account_sign_in_failed');}
    return json(request,response,201,{signedIn:true,account:{email}},signedInAs(email));
   }
+  if(route==='credentials'){
+   const key=accountOf(request);if(!key)throw new Refusal('account_sign_in_required');
+   const body=fields(raw,emailCodes?['email','password','code']:['email','password']),email=address(body.email),secret=secretOf(body.password);
+   if(emailOf(key))throw new Refusal('account_credentials_set');
+   if(emailCodes&&!spend(email,'register',body.code))throw new Refusal('account_email_code_invalid');
+   if(accounts.has(email))throw new Refusal('account_email_taken');
+   // The account moves under its address; its sessions, client sign-ins and links follow it.
+   const salt=randomBytes(16).toString('hex');accounts.delete(key);accounts.set(email,{salt,hash:digest(salt,secret)});
+   for(const [token,owner] of sessions)if(owner===key)sessions.set(token,email);
+   for(const item of held)if(item.email===key)item.email=email;for(const grant of grants.values())if(grant.email===key)grant.email=email;for(const link of links.values())if(link.account===key)link.account=email;
+   return json(request,response,201,{signedIn:true,account:{email,identities:identitiesOf(email)}});
+  }
   if(route==='sign-out'){sessions.delete(cookie(request,ACCOUNT_COOKIE));return json(request,response,201,{signedIn:false,account:null},signedOut);}
   if(route==='password'){
    const email=accountOf(request);if(!email)throw new Refusal('account_sign_in_required');
    const body=fields(raw,['current','password']),secret=secretOf(body.password);
+   if(!accounts.get(email).hash)throw new Refusal('account_no_password');
    if(!matches(email,body.current))throw new Refusal('account_wrong_password');
    setPassword(email,secret);
    return json(request,response,201,{signedIn:true,account:{email}},signedInAs(email));
   }
   if(route==='delete'){
   const email=accountOf(request);if(!email)throw new Refusal('account_sign_in_required');
-  const body=fields(raw,['password']);if(!matches(email,body.password))throw new Refusal('account_wrong_password');
+  const body=fields(raw,['password']);
+  // Without a password: only just after a sign-in with the platform, as at the Center (ten minutes).
+  if(!accounts.get(email).hash){if(!(fresh.get(cookie(request,ACCOUNT_COOKIE))>now()-10*MINUTE))throw new Refusal('account_reauth_required');}
+  else if(!matches(email,body.password))throw new Refusal('account_wrong_password');
   forget(email);return json(request,response,201,{deleted:true,signedIn:false,account:null},signedOut);
  }
  if(route==='password/reset'&&raw&&/"email"/.test(raw.toString('utf8'))){
@@ -315,6 +348,62 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    return json(request,response,201,{signedIn:false,account:null},signedOut);
   }
   return false;
+ };
+ // Sign-in with an outside platform: two addresses the browser itself opens. Both answer with a redirect, and
+ // what goes wrong comes back to the site as ?account_error=CODE, as from the Center.
+ const returnPath=value=>{
+  if(typeof value!=='string'||value.length>500||!/^\/(?![\/\\])[\x21-\x7e]*$/.test(value)||value.includes('\\'))return '/account/';
+  const url=new URL(value,'http://mock.invalid');return url.origin==='http://mock.invalid'?url.pathname+url.search:'/account/';
+ };
+ const go=(response,location,cookies=[])=>{response.writeHead(302,{Location:location,'Cache-Control':'no-store','Set-Cookie':cookies});response.end();};
+ const oauthCookie=(value,age)=>`${OAUTH_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}`;
+ const oauth=(request,response,id,step,query)=>{
+  if(!identities.includes(id))throw new Refusal('service_unavailable');
+  if(step==='start'){
+   const state=randomBytes(24).toString('base64url'),back=returnPath(query.get('return')),body=state+'.'+Buffer.from(back).toString('base64url')+'.'+(now()+10*MINUTE);
+   return go(response,'/mock/oauth/'+id+'/authorize?'+new URLSearchParams({state,redirect_uri:'/api/account/oauth/'+id+'/callback'}),[oauthCookie(body+'.'+sign('oauth:'+body),600)]);
+  }
+  const [state,back64,expires,signature]=cookie(request,OAUTH_COOKIE).split('.'),kept=state&&equal(signature,sign('oauth:'+state+'.'+back64+'.'+expires))&&Number(expires)>now();
+  const back=kept?returnPath(Buffer.from(back64,'base64url').toString('utf8')):'/account/',cookies=[oauthCookie('',0)];
+  try{
+   if(!kept||!equal(query.get('state')||'',state))throw new Refusal('account_identity_state');
+   const code=query.get('code');if(!code)throw new Refusal('account_identity_denied');
+   const who=offered.get(code);offered.delete(code);if(!who)throw new Refusal('account_identity_failed');
+   const link=links.get(id+':'+who.subject),me=accountOf(request);
+   if(me){
+    // Signed in already: the platform user is linked to this account, and two accounts are never merged.
+    if(link&&link.account!==me)throw new Refusal('account_identity_taken');
+    if(!link){if([...links].some(([key,item])=>item.account===me&&key.startsWith(id+':')))throw new Refusal('account_identity_exists');links.set(id+':'+who.subject,{account:me,label:who.label});}
+    else{link.label=who.label;sessions.delete(cookie(request,ACCOUNT_COOKIE));cookies.push(signedInAs(me,true)['Set-Cookie']);}
+   }else if(link){link.label=who.label;cookies.push(signedInAs(link.account,true)['Set-Cookie']);}
+   else{
+    if(!registration)throw new Refusal('account_registration_closed');
+    if(!identityCreate)throw new Refusal('account_identity_unknown');
+    const key=id+':'+who.subject;accounts.set(key,{salt:null,hash:null});links.set(key,{account:key,label:who.label});cookies.push(signedInAs(key,true)['Set-Cookie']);
+   }
+   return go(response,back,cookies);
+  }catch(error){
+   if(!(error instanceof Refusal))throw error;
+   const url=new URL(back,'http://mock.invalid');url.searchParams.set('account_error',error.code);return go(response,url.pathname+url.search,cookies);
+  }
+ };
+ // Only in the mock: the platform's own consent page. Whoever you say you are there, you are.
+ const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const consent=(response,id,query)=>{
+  const state=query.get('state')||'',callback='/api/account/oauth/'+id+'/callback';
+  response.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+  response.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>假的 ${esc(id)} 授权页</title>
+<main><h1>假的授权页（只在本地假服务里有）</h1><p>真实的平台会在这里让你登录并同意。这里填什么，你就是谁。</p>
+<form method="get" action="/mock/oauth/${esc(id)}/approve"><input type="hidden" name="state" value="${esc(state)}">
+<p><label>用户编号 <input name="sub" value="1001" inputmode="numeric" pattern="[1-9][0-9]{0,19}" required></label></p>
+<p><label>用户名 <input name="name" value="mock-user" maxlength="100" required></label></p>
+<p><button>同意</button> <a href="${esc(callback+'?'+new URLSearchParams({error:'access_denied',state}))}">拒绝</a></p></form></main></html>`);
+ };
+ const approve=(response,id,query)=>{
+  const subject=query.get('sub')||'',label=(query.get('name')||'').trim().slice(0,100);
+  if(!/^[1-9][0-9]{0,19}$/.test(subject))throw new Refusal('account_identity_failed');
+  const code='mock_code_'+randomBytes(16).toString('hex');offered.set(code,{subject,label:label||subject});
+  go(response,'/api/account/oauth/'+id+'/callback?'+new URLSearchParams({code,state:query.get('state')||''}));
  };
  // Only in the mock: what the owner's "reset code" button in the Center does.
  const resetCode=(request,response,raw)=>{
@@ -364,6 +453,10 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
     if(size>4*1024*1024)throw new Refusal('ai_request_too_large');
     return await chat(request,response,Buffer.concat(chunks),format);
    }
+   const signIn=request.method==='GET'&&path.match(/^\/api\/account\/oauth\/([a-z][a-z0-9-]*)\/(start|callback)$/),query=new URL(request.url,'http://localhost').searchParams;
+   if(signIn)return oauth(request,response,signIn[1],signIn[2],query);
+   const forum=request.method==='GET'&&path.match(/^\/mock\/oauth\/([a-z][a-z0-9-]*)\/(authorize|approve)$/);
+   if(forum&&identities.includes(forum[1]))return forum[2]==='authorize'?consent(response,forum[1],query):approve(response,forum[1],query);
    if(path.startsWith('/api/account/')&&['GET','POST'].includes(request.method)){
     if(account(request,response,path.slice('/api/account/'.length),request.method==='POST'?await read(request):null)!==false)return;
    }
@@ -395,6 +488,8 @@ function options(argv){
   else if(name==='--daily-signed-in')result.dailySignedIn=Number(value());
   else if(name==='--no-registration')result.registration=false;
   else if(name==='--email-codes')result.emailCodes=true;
+  else if(name==='--identities'){result.identities=value().split(',').map(item=>item.trim()).filter(Boolean);if(result.identities.some(id=>id!=='linuxdo'))throw Error('--identities knows linuxdo only');}
+  else if(name==='--no-identity-create')result.identityCreate=false;
   else if(name==='--account-pages')result.accountPages=true;
   else if(name==='--client'){
    // --client id=redirect-uri[,redirect-uri]  (repeatable)
