@@ -294,6 +294,13 @@ Center 的 AI 模块只认一个上游：一个 OpenAI 兼容的地址。模型�
 客户端登录也能试：用 `--client ime=xsime://sign-in` 登记一个客户端（可以写多次），之后
 `/api/account/authorize*`、`/api/account/token*`、`/api/account/me` 和带令牌的 `/api/ai/*` 都照约定应答。
 
+加 `--platform linuxdo` 时多一条 `POST /api/ai/platform/linuxdo/chat`，是 linux.do 微应用调用的那条路（方案见
+`docs/app-platform-callers.md`，尚在提案中）：不带 cookie 和 CSRF 值，只认 `Authorization` 里论坛签名的令牌。假服务自己充当论坛，
+`POST /mock/platform/linuxdo/token`，请求体 `{"sub": "1001"}`，返回一枚用启动时生成的密钥签的令牌。
+`--daily-platform`（默认 100）是论坛用户的每日次数，`--platform-sandbox` 放行沙箱渠道的令牌，
+`--platform linuxdo=http://127.0.0.1:5187` 允许那个地址的页面跨域调用。假服务只做了开发应用用得上的检查，
+令牌的受众是访问假服务时用的地址；完整的检查在 Center。
+
 ```bash
 node scripts/rssd-site-services-mock.mjs --port 8791 --daily 3
 ```

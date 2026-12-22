@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createMockServer,ERRORS} from '../scripts/rssd-site-services-mock.mjs';
+import {createMockServer,ERRORS,MOCK_APP_ID} from '../scripts/rssd-site-services-mock.mjs';
 
 async function start(t,options={}){
  const server=createMockServer({delay:0,...options});
@@ -11,7 +11,7 @@ async function start(t,options={}){
   const headers={'content-type':'application/json',cookie,'x-rssd-csrf':session.csrf};
   return {session,cookie,headers,ask:(content,extra={})=>fetch(base+'/api/ai/chat',{method:'POST',headers,body:JSON.stringify({messages:[{role:'user',content}],stream:true,...extra})})};
  };
- return {base,open};
+ return {base,open,server};
 }
 const failure=async(response,code)=>{assert.equal(response.status,ERRORS[code][0],code);assert.deepEqual(await response.json(),{error:{code,message:ERRORS[code][1]}});};
 
@@ -242,4 +242,43 @@ test('the mock answers the messages format the way the Center turns it',async t=
  assert.equal(whole.type,'message');assert.equal(whole.model,'xsime-ai');assert.match(whole.content[0].text,/今日宜忌/);assert.equal(whole.stop_reason,'end_turn');
  const refused=await ask({messages:[{role:'user',content:'/fail ai_daily_limit'}]});
  assert.equal(refused.status,429);assert.deepEqual(await refused.json(),{type:'error',error:{type:'rate_limit_error',code:'ai_daily_limit',message:ERRORS.ai_daily_limit[1]}});
+});
+
+test('with a platform the mock serves its users by the platform\'s token alone, across origins',async t=>{
+ const forum='http://127.0.0.1:5187',{base,server,open}=await start(t,{daily:0,platform:{id:'linuxdo',origin:forum,appId:MOCK_APP_ID,daily:2,sandbox:false}});
+ const route=base+'/api/ai/platform/linuxdo/chat',body=JSON.stringify({messages:[{role:'user',content:'问一卦'}],stream:false,model:'app-model'});
+ const ask=(authorization,extra={})=>fetch(extra.url||route,{method:'POST',headers:{'content-type':'application/json',origin:forum,...(authorization?{authorization}:{})},body:extra.body||body});
+ // The preflight carries no token and names the one origin; nothing allows credentials.
+ const preflight=await fetch(route,{method:'OPTIONS',headers:{origin:forum,'access-control-request-method':'POST'}});
+ assert.equal(preflight.status,204);assert.equal(preflight.headers.get('access-control-allow-origin'),forum);assert.equal(preflight.headers.get('access-control-allow-headers'),'Authorization, Content-Type');
+ assert.equal(preflight.headers.get('access-control-allow-credentials'),null);
+ // The mock's forum signs a token for a user; the same token serves again until it expires.
+ const issued=await (await fetch(base+'/mock/platform/linuxdo/token',{method:'POST',body:JSON.stringify({sub:'1001'})})).json();
+ const first=await ask(issued.authorization);assert.equal(first.status,200);assert.equal(first.headers.get('access-control-allow-origin'),forum);
+ const answer=await first.json();assert.match(answer.choices[0].message.content,/问一卦/);assert.equal(answer.model,'app-model');
+ assert.equal((await ask(issued.authorization)).status,200);
+ await failure(await ask(issued.authorization),'ai_daily_limit');
+ // Another forum user has an allowance of their own; anonymous use being closed does not touch platform users.
+ assert.equal((await ask(server.platformToken(base,{sub:'2002'}))).status,200);
+ // Refusals carry the origin too, so the page can read them.
+ const none=await ask(null);assert.equal(none.headers.get('access-control-allow-origin'),forum);await failure(none,'platform_auth_failed');
+ for(const claims of [{channel:'sandbox'},{appId:'00000000-0000-7000-8000-000000000001'},{expiresIn:-1},{path:'/api/ai/chat'},{sub:'abc'}])await failure(await ask(server.platformToken(base,{sub:'3003',...claims})),'platform_auth_failed');
+ await failure(await ask(server.platformToken(base,{sub:'3003'}),{url:route+'?x=1'}),'platform_auth_failed');
+ await failure(await ask(issued.authorization.slice(0,-2)+'AA'),'platform_auth_failed');
+ // A page session does not open the platform's route, and the platform's token does not open the page's.
+ const b=await open();
+ await failure(await fetch(route,{method:'POST',headers:b.headers,body}),'platform_auth_failed');
+ await failure(await fetch(base+'/api/ai/chat',{method:'POST',headers:{'content-type':'application/json',authorization:server.platformToken(base,{sub:'4004'})},body}),'ai_session_required');
+ // "/fail <code>" and own keys work as on the page's route.
+ await failure(await ask(server.platformToken(base,{sub:'5005'}),{body:JSON.stringify({messages:[{role:'user',content:'/fail ai_busy'}]})}),'ai_busy');
+ await failure(await ask(server.platformToken(base,{sub:'5005'}),{body:JSON.stringify({messages:[{role:'user',content:'问'}],api_key:'sk-x',base_url:'https://models.example/v1'})}),'ai_own_key_disabled');
+});
+test('the sandbox channel is let in only with the switch, and the route is absent without a platform',async t=>{
+ const {base,server}=await start(t,{platform:{id:'linuxdo',origin:null,appId:MOCK_APP_ID,daily:0,sandbox:true}}),route=base+'/api/ai/platform/linuxdo/chat';
+ const ask=(authorization,extra={})=>fetch(route,{method:'POST',headers:{'content-type':'application/json',authorization},body:JSON.stringify({messages:[{role:'user',content:'问'}],...extra})});
+ // With no paid allowance a platform user is told the day is used up, not to sign in.
+ await failure(await ask(server.platformToken(base,{channel:'sandbox'})),'ai_daily_limit');
+ const plain=await start(t);
+ assert.equal((await fetch(plain.base+'/api/ai/platform/linuxdo/chat',{method:'POST',body:'{}'})).status,404);
+ assert.equal((await fetch(plain.base+'/mock/platform/linuxdo/token',{method:'POST',body:'{}'})).status,404);
 });
