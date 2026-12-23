@@ -20,8 +20,9 @@ export function validateSiteServices(value){
   // notice: the site's own page that says what it keeps of a signed-in user. With it set, the account page
   // lets nobody sign in or register without ticking that they agree to it.
   // agreement: what else that box says, after the notice's name, in the site's own words; who processes what is sent
-  // to its AI, for one. improve: what the account page calls its switch for improving the site's AI. Set it only where
-  // the Center keeps signed-in users' conversations for that; without it the page has no switch.
+  // to its AI, for one. improve: what the account page calls its switch for improving the site's AI; without it the page
+  // has no switch. Set it only where the Center keeps signed-in users' conversations for that and keeps compliance
+  // records: the page says beside the switch that a copy stays 30 days for a review of safety.
   const allowed=name==='account'?['enabled','pool','notice','agreement','improve']:['enabled'];
   if(Object.keys(service).some(key=>!allowed.includes(key)))throw Error('站点服务配置无效');
   if(service.notice!==undefined&&(typeof service.notice!=='string'||service.notice.length>200||!/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(service.notice)||service.notice.startsWith('/account/')))throw Error('隐私说明须是本站的一个页面路径，以 / 开头和结尾');
