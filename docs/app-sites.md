@@ -76,8 +76,10 @@ rssd 还能承载**功能站点**：站点上挂着可以用的应用，应用�
 1. **公众流量只经过站点自己的域名。** 浏览器和客户端都只访问站点域名下的 `/api/...` 路径，
    由站点服务器转发到 Center。Center 不直接面向公众用户，也不需要为跨域开口子。
 2. **站点服务器持有站点令牌。** 转发时由站点服务器写入（覆盖，不透传访客的值）
-   `X-RSSD-Site-Token` 和 `X-RSSD-Client-IP`。Center 只存令牌的哈希。页面、客户端和公开文件里
-   都没有 Center 的凭据，也没有模型密钥。
+   `X-RSSD-Site-Token` 和 `X-RSSD-Client-IP`。开合规记录的站点还要写 `X-RSSD-Client-Port`，即访客
+   连接的源端口（nginx 里是 `$remote_port`）；不写它的站点把访客带来的这个头清空，免得记下访客
+   自己编的端口。Center 只存令牌的哈希。页面、客户端和公开文件里都没有 Center 的凭据，也没有
+   模型密钥。
 3. **Center 里一个服务一个模块。** 代码放在 `center/rssd/` 下的独立文件，表名以 `rssd_` 开头，
    写进 `schema.sql`（只增不改）；Nest 一层只写薄控制器。
    这样新增服务不改 Postiz 的文件，同步上游的成本和现在一样。
@@ -94,7 +96,7 @@ rssd 还能承载**功能站点**：站点上挂着可以用的应用，应用�
 | `POST /api/ai/chat` | `/api/rssd/public/v1/sites/SITE/ai/chat` | 对话，流式返回 |
 | `POST /api/ai/v1/chat/completions` | 同上 | 同一个对话接口。给按 OpenAI 地址规则请求的客户端用（基地址填 `站点/api/ai/v1`），只有接了这类客户端的站点才需要转发 |
 | `POST /api/ai/messages`、`POST /api/ai/v1/messages` | `/api/rssd/public/v1/sites/SITE/ai/messages` | 同一个对话接口的 messages 格式：`system` 单独一项，内容是文字或 `text`、`image` 块，流式返回 `message_start` … `message_stop` 事件。Center 负责和上游格式互转，额度、计数、报错规则与上面相同。只有接了这类客户端的站点才需要转发 |
-| `/api/account/*` | `/api/rssd/public/v1/sites/SITE/account/*` | 注册、登录、退出、找回密码、客户端令牌 |
+| `/api/account/*` | `/api/rssd/public/v1/sites/SITE/account/*` | 注册、登录、退出、找回密码、客户端令牌、改进开关 |
 | `/api/storage/*` | `/api/rssd/public/v1/sites/SITE/storage/*` | 按用户、按应用的数据存取 |
 
 ## 一、站点配置
@@ -114,8 +116,9 @@ rssd 还能承载**功能站点**：站点上挂着可以用的应用，应用�
 ]
 ```
 
-- 每项服务只有 `enabled`，`account` 另有 `pool`。默认都是关。额度、模型、令牌不写在这里，
-  它们在 Center 里按站点设置：这个文件是公开的。
+- 每项服务只有 `enabled`，默认都是关。`account` 另有 `pool`，以及账号页上用到的四项：`notice`（隐私说明页的路径）、
+  `agreement`（登录时那个勾的后半句）、`improve`（改进开关的名字）、`english`（账号页的英文），见"引擎的账号页"。
+  额度、模型、令牌不写在这里，它们在 Center 里按站点设置：这个文件是公开的。
 - `storage` 开着时 `account` 必须开着。
 - `apps` 列出挂在本站的网页应用，应用本身不由引擎构建。客户端应用不列在这里。一个应用有两种挂法：
   - **做首页**：`home: true`，另用 `routes` 列出它占用的一级路径名。一个站点最多一个。
@@ -268,31 +271,57 @@ Center 的 AI 模块只认一个上游：一个 OpenAI 兼容的地址。模型�
 | `rssd_ai_upstreams` | 每组织一行：上游地址、自带密钥的地址白名单。各站点的上游令牌（用现有的 `CredentialCipher` 加密）、允许的模型和默认模型放在该站 `ai` 服务的 `config` 里 |
 | `rssd_service_guard` | 限速和每日计数：`siteId`、键的哈希、计数、过期时间。同留言板的 guard |
 | `rssd_ai_usage` | 用量：站点、日期、调用方（哈希）、是否登录、模型、是否自带密钥、次数、输入和输出 token |
-| `rssd_ai_conversations` | 同意保存的用户的对话：站点、时间、调用方（同上的哈希）、调用方类别、模型、说明版本、用户最后一句话、模型的回答 |
+| `rssd_ai_conversations` | 为改进 AI 保存的对话：站点、时间、调用方（同上的哈希）、调用方类别、模型、说明版本、用户最后一句话、模型的回答 |
+| `rssd_account_improve_off` | 哪些账号在哪个站关掉了"改进"。没有记录就是开着 |
+| `rssd_ai_reviews`、`rssd_ai_refusals`、`rssd_ai_calls` | 合规记录：审核副本、拒答记录、调用日志。只有打开了合规记录的站点才写 |
 
 日志里不出现提示词、回答和密钥。
 
-**保存对话。** 默认不存。请求体里带 `conversation_consent` 的请求才存，值是用户同意的那一版
-隐私说明的版本号（1 到 64 个可打印 ASCII 字符，应用自己起名）；站点打开了 `keepSignedIn` 时，
-登录用户的请求不带这个字段也存。约定如下：
+**保存对话。** 分两种用途，存在不同的表里，互不影响：为改进 AI 保存，和合规记录。
 
-- 应用在登录或注册那一步让用户勾选同意，不勾不能登录；勾过之后每次 AI 请求都带这个字段。
-  没有登录的访客不带。说明的范本在 `docs/privacy-notice-template.md`。
+为改进 AI 保存的，约定如下：
+
+- **登录用户：**站点打开了 `ai` 设置里的 `keepSignedIn`（默认关）才存，应用不用为它带任何字段。对账号来说是默认开、
+  随时能关。登录页和注册页不勾选同意隐私说明就进不去、说明里又写明了默认保存和怎样关掉的站点，才可以打开它。
+- **怎样关：**账号页的开关，或者客户端调 `POST /api/account/improve` `{"agree": false}`。关掉时已经保存的马上删除，
+  以后也不存；重新打开以后才又开始存。现在是开是关，看 `session`、`token` 和 `me` 里的 `account.improve`；
+  没有这一项说明 Center 还没更新，就不要显示开关。每个站各算各的。
+- **其他情况**（没有登录的访客、站外平台来的用户、没打开 `keepSignedIn` 的站点）：请求体里带 `conversation_consent`
+  的那一次才存，值是用户同意的那一版隐私说明的版本号（1 到 64 个可打印 ASCII 字符，应用自己起名）。账号关掉了"改进"的，带了也不存。
+  用户撤回同意时，应用发一次 `conversation_consent: "withdrawn"`：Center 删掉为改进保存的全部记录，不调用模型，
+  不占次数，回 `{"conversations":"deleted"}`。
 - 存的是用户最后一条消息的文字和模型回答的文字，各截到 2 万字。系统提示词、之前的轮次、图片、
   密钥和用户的身份都不存。自带密钥的请求同样处理，密钥本身不存。
-- 字段只给 Center 读，不转给上游。
-- 用户撤回同意时，应用发一次 `conversation_consent: "withdrawn"`：Center 删掉这个用户在这个站的
-  全部记录，不调用模型，不占次数，回 `{"conversations":"deleted"}`。之后应用不再带这个字段，
-  也不再让这个用户使用对话，直到重新同意。
-- 站点的登录页和注册页不勾选同意就进不去时，才可以打开 `ai` 设置里的 `keepSignedIn`（默认关）。
-  打开之前先让已有的登录失效，这样每个登录着的用户都是勾选过的。用户撤回同意时，由组织所有者按账号
-  删除：`POST /site-services/SITE/ai/conversations/forget`。
 - 记录写入 127 天后由后台定时删除。删掉的记录在加密备份里最多再留 8 周，合计不超过说明里写的 6 个月。
-- 用户注销账号时，这个账号在账号池各站点的记录一并删除。
+- 用户注销账号时，这个账号在账号池各站点的记录一并删除。用户写信来要求删除的，组织所有者在 Center 查到账号，
+  按"删除已保存的 AI 对话"；它不改账号的开关。
 - 只有组织所有者能读：`GET /site-services/SITE/ai/conversations`。
 - 站点可以整体关掉：`ai` 设置里的 `keepConversations`，默认开。
 
-开了保存对话的站点，隐私说明里要写明保存什么、保存多久、发给哪个模型服务。
+**合规记录。** 组织所有者在 Center 的「站点服务」页按站点打开，默认关；没打开的站点什么都不记，应答也和以前一样。
+打开后对这个站的所有调用者都记，和上面的开关、`conversation_consent` 都没有关系：
+
+| 记什么 | 内容 | 留多久 |
+| --- | --- | --- |
+| 审核副本 | 走 Center 自己的上游、得到回答的每次请求：用户最后一条消息和模型的回答，各截到 2 万字 | 固定 30 天，不进备份 |
+| 拒答记录 | 模型服务以内容为由拒答的请求，含当时的正文、IP 和源端口 | 组织的记录期限，不少于 183 天 |
+| 调用日志 | 每次调用一行：谁、IP 和源端口、模型、结果、用量、耗时。不含正文 | 同上 |
+
+- 自带密钥的请求不留正文。注销账号时审核副本一起删，拒答记录和调用日志留到期满。
+- 只有组织所有者能看，每次打开正文都在操作记录里留一行。
+- 拒答时，应用得到固定的错误码 `ai_content_refused`（400），流式回答中途也用它；没打开合规记录的站点仍是
+  `ai_request_rejected`。界面上请用户换个说法，不要自动重试。
+- 打开之前要做完几件事，有先后，写在 Center 仓库 `rssd/SITE-SERVICES.md` 的 Compliance records 一节。
+  最后两步是公开新版隐私说明、打开开关，不能反过来。
+
+**不是用户点的请求。** 客户端在用户打字时自己发出的请求（输入法的意识流输入），请求体里带 `request_source: "typing"`。
+这种请求在上面两处都不留正文，没通过内容审核的那一次除外。只认客户端的令牌带来的，网页带了也不算。
+只在 `account.improve` 存在时才带：更早的 Center 不认识这个字段，会把它转给上游。
+
+`conversation_consent` 和 `request_source` 都只给 Center 读，不转给上游。
+
+保存对话的站点，隐私说明里要写明保存什么、用来做什么、保存多久、怎样关掉、发给哪个模型服务。
+范本在 [privacy-notice-template.md](./privacy-notice-template.md)。
 
 留言板保留自己的表，不迁到 `rssd_site_services`；它的站点令牌继续单独用。
 
@@ -316,6 +345,7 @@ Center 的 AI 模块只认一个上游：一个 OpenAI 兼容的地址。模型�
 （或 `reset`）取最近的一个。
 客户端登录也能试：用 `--client ime=xsime://sign-in` 登记一个客户端（可以写多次），之后
 `/api/account/authorize*`、`/api/account/token*`、`/api/account/me` 和带令牌的 `/api/ai/*` 都照约定应答。
+改进开关也有：`account.improve` 和 `POST /api/account/improve`，网页和客户端都能调。假服务不保存任何对话。
 
 加 `--identities linuxdo` 时多出「用 LINUX DO 登录」（方案同上，尚在提案中）：`GET /api/account/oauth/linuxdo/start` 和
 `…/callback` 两条跳转的路由，`POST /api/account/credentials`（没有邮箱的账号补邮箱和密码），`session` 应答里的 `providers` 和
@@ -370,7 +400,7 @@ PKCE 加自定义协议回调），但批准人是用户自己而不是站长，
 所以是新写的模块，不复用那个文件：
 
 1. 客户端生成 PKCE 参数，用系统浏览器打开 `xsime.com/account/authorize/`。
-2. 用户在站点上登录（或已登录）并确认。
+2. 用户在站点上登录；原来就登录着的，确认一下。
 3. 站点跳回客户端的自定义协议地址，带一次性授权码。
 4. 客户端到 `/api/account/token` 用授权码换取访问令牌（短期）和刷新令牌（长期，可吊销）。
 5. 客户端带访问令牌调用 `/api/ai/chat` 等接口。
@@ -463,7 +493,7 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
 - **吊销。** 客户端自己退出只结束它自己的令牌。改密码、找回密码、站长"退出所有会话"和停用账号结束全部客户端的令牌。
   站长从站点的客户端名单里删掉一个客户端，它已有的登录在下次刷新时失效。
 - **站点服务器要做的。** 除了已有的账号转发，再加 `POST /api/account/authorize/check`、`POST /api/account/authorize`、
-  `POST /api/account/token`、`POST /api/account/token/revoke`、`GET /api/account/me`（后来又加了 `POST /api/account/delete`，见"注销账号"）；应用做首页的站点还要把
+  `POST /api/account/token`、`POST /api/account/token/revoke`、`GET /api/account/me`（后来又加了 `POST /api/account/delete`，见"注销账号"，和 `POST /api/account/improve`，见"保存对话"）；应用做首页的站点还要把
   `/account/authorize` 交给应用入口。`Authorization` 请求头原样转给 Center。
 
 #### 引擎的账号页（2026-12-15）
@@ -473,25 +503,49 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
 
 | 文件 | 地址 | 内容 |
 | --- | --- | --- |
-| `account/index.html` | `/account/` | 登录、注册、找回密码（邮箱验证码或站长给的重置码）；登录后显示邮箱、今天的 AI 次数、退出、改密码和注销账号 |
-| `account/authorize/index.html` | `/account/authorize/` | 客户端应用请求登录时的确认页 |
+| `account/index.html` | `/account/` | 登录、注册、找回密码（邮箱验证码或站长给的重置码）；登录后显示邮箱、今天的 AI 次数、改进开关、退出、改密码和注销账号 |
+| `account/authorize/index.html` | `/account/authorize/` | 客户端应用请求登录时打开的页 |
 | `account/style.css`、`account/app.js` | 同名 | 两页共用 |
 
-- 各站的页面只有站名和主色不同。页面不带内联脚本和样式，也不从别处加载任何东西，可以放在只允许本站文件的
+- 各站的页面只有站名、主色和下面说的几处文字不同。页面不带内联脚本和样式，也不从别处加载任何东西，可以放在只允许本站文件的
   内容安全策略下。两页都不进搜索索引，也不装统计代码。
 - 页面只和 `/api/account/*` 打交道（今天的 AI 次数取自 `/api/ai/session`，取不到就不显示）。
-- 确认页的规矩和应用提供的那一页相同：先由服务端认出客户端，认不出就停在原地；同意后跳去的是服务端给的地址；
+- 输入框的字不能小于 16px，否则在 iPhone 上一点输入框，整页就会放大，而且不会缩回去。
+- 客户端打开的那一页，规矩和应用提供的那一页相同：先由服务端认出客户端，认不出就停在原地；同意后跳去的是服务端给的地址；
   取消时带 `error=access_denied` 和原样的 `state` 回到客户端。
+- **登录完直接回到客户端。** 这一页先写明是哪个应用想登录，在它下面打上勾、填表单登录或注册的，成功后直接回到那个应用，
+  不再问一遍。原来就登录着的、从第三方平台登录回来的，和没有勾的站点，要按一下"用这个账号继续"。是不是刚登录的，
+  只看表单那次请求的应答，不看地址，也不看会话。没有勾的站点还要问，是因为密码管理器可能自己把表单发出去。
+- **换一个账号。** 在应用里退出，不会让浏览器也退出，所以"用这个账号继续"下面还有"换一个账号"：点了它，这个浏览器就退出，
+  页面换成登录表单。各个应用已有的登录不受影响。
+- 回到客户端的地址带着登录码，页面上不显示它，"点这里回到应用"也只是按钮，不是链接：免得有人被哄着把它复制给别人。
+- **登录时的勾。** 站点配置里有 `services.account.notice` 时，登录和注册有一个不预先勾上的勾："我已阅读并同意《隐私说明》"。
+  `services.account.agreement` 是它的后半句，例如内容交给谁处理；没设就没有后半句。
+- **改进开关。** `services.account.improve` 是它的名字，例如"帮助改进某某 AI"。设了它，登录后就多一栏，默认开着，
+  下面写着"关掉后，对话只为安全审核保留 30 天"。所以只有打开了 `keepSignedIn` 和合规记录的站点才设。
+- **英文。** 站点配置里有 `services.account.english` 时，浏览器的语言不是中文的，两页都显示英文；没有这一项的站点一直是中文。
+  页面自己的话都写在 `web/account/app.js` 里，中英文挨着。`english` 里只填这个站点自己的话，没有就写 `{}`：
+
+  ```json
+  "english": {"agreement": "what I send to Example AI will be passed to Example Cloud for processing",
+    "improve": "Help improve Example AI", "clients": {"example-app": "Example"}}
+  ```
+
+  - `agreement` 接在 "I have read and agree to the Privacy Notice, and" 后面，句末不加句号；它和 `improve` 都要中英文一起设。
+  - `clients` 是客户端的英文名，按 Center 里登记的客户端标识填。Center 里每个客户端只有一个名字，不填就显示那个名字。
+  - 站名取自 `sites/language/<站点>.json`，和站点的英文页同一个；"Home" 在有英文首页的站点指向 `/en/`。
+  - Center 拒绝时说的是中文，英文页按错误代码换成自己的话。Center 新加一种错误，要在 `REFUSALS` 里补一句，没补的显示笼统的一句。
+  - 验证码邮件由 Center 寄，只有中文。《隐私说明》只有一页，英文写在同一页里。
+- 站点服务器上的 receiver 要先换成认得 `agreement`、`improve` 和 `english` 的版本，再改站点配置；反过来，站点构建会报错。
 - **站点服务器要先放行这四个文件**，再在站点配置里打开通行证：发布后的线上校验会逐个读取发布清单里的文件，
   读不到就判发布失败。同一个片段里还要有 `/api/account/*` 的转发。`scripts/configure-site-router.py`
   现在不会生成这些，和 AI 的转发一样是手工片段。
 - 站点开着邮箱验证码（`session` 应答 `emailCodes: true`）时，注册要先寄验证码再填；"忘记密码"改成用邮箱验证码设新密码，
   站长给的重置码仍可从那里进入。没开时和以前一样：注册不验证邮箱，忘记密码只能用重置码。
   发送按钮寄出后等 60 秒才能再用（Center 对同一邮箱一分钟只寄一次）。
-- 只有简体中文。站点的英文版没有对应的账号页。
 
-本地可以直接看这两页：假服务加 `--account-pages`，就在 `/account/` 和 `/account/authorize/` 提供它们（再加 `--email-codes` 看验证码的流程），
-配上 `--client` 可以在浏览器里把客户端登录从头走到尾。
+本地可以直接看这两页：假服务加 `--account-pages`，就在 `/account/` 和 `/account/authorize/` 提供它们（再加 `--email-codes` 看验证码的流程，
+用 `--notice`、`--agreement`、`--improve`、`--english` 填站点配置里的那四项），配上 `--client` 可以在浏览器里把客户端登录从头走到尾。
 
 还没做：输入法自己的联网部分（在它的仓库里）、命理 iOS 应用的接入。
 iOS 应用的页面不是从站点域名加载的，浏览器会按跨域处理它对 `/api/` 的请求；它要么走原生的网络请求，

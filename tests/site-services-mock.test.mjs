@@ -83,7 +83,7 @@ test('the mock registers, signs in and out, and counts a signed-in visitor again
  const made=await call('register',{email:' Reader@Mail.Example ',password:'long enough'});
  assert.equal(made.status,201);assert.deepEqual(await made.json(),{signedIn:true,account:{email:'reader@mail.example'}});
  for(const attr of ['HttpOnly','SameSite=Lax','Path=/'])assert(made.headers.get('set-cookie').includes(attr));
- assert.deepEqual((await (await call('session')).json()).account,{email:'reader@mail.example',identities:[]});
+ assert.deepEqual((await (await call('session')).json()).account,{email:'reader@mail.example',identities:[],membership:null,improve:true});
  const signedIn=await (await fetch(base+'/api/ai/session',{headers:headers()})).json();
  assert.equal(signedIn.signedIn,true);assert.equal(signedIn.limit,2);assert.equal(signedIn.remaining,2);
  assert.equal((await ask()).status,200);assert.equal((await ask()).status,200);await failure(await ask(),'ai_daily_limit');
@@ -145,7 +145,7 @@ test('the mock signs a client in with PKCE and serves it by its token',async t=>
  const tokens=await (await trade(await code())).json();
  assert.deepEqual(Object.keys(tokens).sort(),['accessToken','account','expiresIn','refreshToken','tokenType']);assert.equal(tokens.expiresIn,3600);
  const bearer=access=>({...plain,authorization:'Bearer '+access});
- assert.deepEqual(await (await fetch(base+'/api/account/me',{headers:bearer(tokens.accessToken)})).json(),{account:{email:'reader@mail.example'},client:{id:'ime'}});
+ assert.deepEqual(await (await fetch(base+'/api/account/me',{headers:bearer(tokens.accessToken)})).json(),{account:tokens.account,client:{id:'ime'}});assert.deepEqual(tokens.account,{email:'reader@mail.example',identities:[],membership:null,improve:true});
  // The AI routes take the token in place of the cookie and the CSRF value, against the signed-in allowance.
  const session=await fetch(base+'/api/ai/session',{headers:bearer(tokens.accessToken)});
  assert.equal(session.headers.get('set-cookie'),null);assert.deepEqual({...(await session.json()),day:0,ownKey:0},{csrf:null,signedIn:true,day:0,limit:2,remaining:2,ownKey:0});
@@ -177,6 +177,33 @@ test('the mock signs a client in with PKCE and serves it by its token',async t=>
  assert.equal((await post('password',{current:'long enough',password:'another one'})).status,201);
  await failure(await fetch(base+'/api/account/me',{headers:bearer(again.accessToken)}),'account_token_invalid');
  await failure(await post('token',{grantType:'password'},plain),'account_invalid_request');
+});
+
+test('the mock has the switch for improving the AI, for a page and for a client',async t=>{
+ const {createHash}=await import('node:crypto');
+ const {base,open}=await start(t,{clients:[{id:'ime',name:'输入法',redirectUris:['xsime://sign-in']}]}),b=await open();
+ const cookies=[b.cookie],page=()=>({'content-type':'application/json',cookie:cookies.join('; '),'x-rssd-csrf':b.session.csrf});
+ const post=(route,body,headers=page())=>fetch(base+'/api/account/'+route,{method:'POST',headers,body:JSON.stringify(body)});
+ const improve=async()=>(await (await fetch(base+'/api/account/session',{headers:page()})).json()).account.improve;
+ await failure(await post('improve',{agree:false}),'account_sign_in_required');
+ const typed={email:'reader@mail.example',password:'long enough'};
+ cookies.push((await post('register',typed)).headers.get('set-cookie').split(';')[0]);assert.equal(await improve(),true);
+ const off=await post('improve',{agree:false,notice:'2'});assert.equal(off.status,201);assert.deepEqual(await off.json(),{improve:false});assert.equal(await improve(),false);
+ for(const body of [{},{agree:'no'},{agree:0},{agree:null},{agree:true,notice:'第二版'},{agree:true,more:1}])await failure(await post('improve',body),'account_invalid_request');
+ await failure(await post('improve',{agree:true},{...page(),'x-rssd-csrf':'0'}),'account_session_required');assert.equal(await improve(),false);
+ // A client has the same switch by its token alone, and is told of it with the token and by `me`.
+ const verifier='v'.repeat(43),want={clientId:'ime',redirectUri:'xsime://sign-in',codeChallenge:createHash('sha256').update(verifier).digest('base64url'),codeChallengeMethod:'S256',state:'state-0123456789'};
+ const code=new URL((await (await post('authorize',want)).json()).callback).searchParams.get('code'),plain={'content-type':'application/json'};
+ const tokens=await (await post('token',{grantType:'authorization_code',code,codeVerifier:verifier,clientId:'ime',redirectUri:'xsime://sign-in'},plain)).json(),client={...plain,authorization:'Bearer '+tokens.accessToken};
+ assert.equal(tokens.account.improve,false);
+ assert.deepEqual(await (await post('improve',{agree:true},client)).json(),{improve:true});assert.equal(await improve(),true);
+ assert.equal((await (await fetch(base+'/api/account/me',{headers:client})).json()).account.improve,true);
+ await failure(await post('improve',{agree:true},{...plain,authorization:'Bearer rssd_at_'+'x'.repeat(43)}),'account_token_invalid');
+ // A new account under the same address begins where every account begins.
+ await post('improve',{agree:false});assert.equal((await post('delete',{password:typed.password})).status,201);cookies.splice(1);
+ cookies.push((await post('register',typed)).headers.get('set-cookie').split(';')[0]);assert.equal(await improve(),true);
+ // A refusal for content, to try an application's words for it.
+ await failure(await fetch(base+'/api/ai/chat',{method:'POST',headers:page(),body:JSON.stringify({request_source:'typing',messages:[{role:'user',content:'/fail ai_content_refused'}]})}),'ai_content_refused');
 });
 
 test('the mock deletes an account from the page and from a client, with the password',async t=>{
@@ -267,7 +294,8 @@ test('with a platform the mock serves its users by the platform\'s token alone, 
  const none=await ask(null);assert.equal(none.headers.get('access-control-allow-origin'),forum);await failure(none,'platform_auth_failed');
  for(const claims of [{channel:'sandbox'},{appId:'00000000-0000-7000-8000-000000000001'},{expiresIn:-1},{path:'/api/ai/chat'},{sub:'abc'}])await failure(await ask(server.platformToken(base,{sub:'3003',...claims})),'platform_auth_failed');
  await failure(await ask(server.platformToken(base,{sub:'3003'}),{url:route+'?x=1'}),'platform_auth_failed');
- await failure(await ask(issued.authorization.slice(0,-2)+'AA'),'platform_auth_failed');
+ // Another signature. Its first character is changed: the last ones hold few of its bits, and could stay what they mean.
+ await failure(await ask(issued.authorization.replace(/\.([^.])([^.]*)$/,(whole,first,rest)=>'.'+(first==='A'?'B':'A')+rest)),'platform_auth_failed');
  // A page session does not open the platform's route, and the platform's token does not open the page's.
  const b=await open();
  await failure(await fetch(route,{method:'POST',headers:b.headers,body}),'platform_auth_failed');
@@ -318,12 +346,14 @@ test('with identities the mock signs a visitor in through its own stand-in for t
  const back=await b.get(agreed.headers.get('location'));
  assert.equal(back.status,302);assert.equal(back.headers.get('location'),'/apps/divination/?tab=me');assert(b.jar.has('rssd-account-mock'));assert(!b.jar.has('rssd-oauth-mock'));
  // An account with no address and no password, known by who it is there.
- assert.deepEqual((await b.session()).account,{email:null,identities:[{platform:'linuxdo',label:'neo'}]});
+ assert.deepEqual((await b.session()).account,{email:null,identities:[{platform:'linuxdo',label:'neo'}],membership:null,improve:true});
  await failure(await b.post('password',{current:'',password:'long enough'},csrf),'account_no_password');
  // A code works once, and only in the browser that started.
  await failure(await fetch(base+agreed.headers.get('location'),{redirect:'manual'}).then(r=>({status:403,json:async()=>({error:{code:new URL(r.headers.get('location'),base).searchParams.get('account_error'),message:'登录请求已过期，请重新开始'}})})),'account_identity_state');
  const other=visitor(base,await open());assert.equal((await other.through({sub:'1001',name:'the-one'})).headers.get('location'),'/account/');
- assert.deepEqual((await other.session()).account,{email:null,identities:[{platform:'linuxdo',label:'the-one'}]});
+ assert.deepEqual((await other.session()).account,{email:null,identities:[{platform:'linuxdo',label:'the-one'}],membership:null,improve:true});
+ // What it chose before it had an address stays its choice.
+ assert.deepEqual(await (await b.post('improve',{agree:false},csrf)).json(),{improve:false});
  const denied=await other.get('/api/account/oauth/linuxdo/callback?error=access_denied&state=x');assert.match(denied.headers.get('location'),/^\/account\/\?account_error=account_identity_state$/);
  // It adds an address and a password, once, and then signs in either way.
  const taken=visitor(base,await open()),takenSession=await taken.session();await taken.post('register',{email:'held@mail.example',password:'long enough'},takenSession.csrf);
@@ -331,13 +361,13 @@ test('with identities the mock signs a visitor in through its own stand-in for t
  const added=await b.post('credentials',{email:'neo@mail.example',password:'long enough'},csrf);
  assert.deepEqual(await added.json(),{signedIn:true,account:{email:'neo@mail.example',identities:[{platform:'linuxdo',label:'the-one'}]}});
  await failure(await b.post('credentials',{email:'again@mail.example',password:'long enough'},csrf),'account_credentials_set');
- assert.equal((await other.session()).account.email,'neo@mail.example','the other browser is the same account');
+ const same=(await other.session()).account;assert.equal(same.email,'neo@mail.example','the other browser is the same account');assert.equal(same.improve,false);
  const third=visitor(base,await open()),thirdSession=await third.session();
  assert.equal((await third.post('sign-in',{email:'neo@mail.example',password:'long enough'},thirdSession.csrf)).status,201);
  // An account with a password links the platform to itself; an identity is one account's only.
  assert.match((await taken.through({sub:'1001',name:'neo'})).headers.get('location'),/account_error=account_identity_taken$/);
  assert.equal((await taken.through({sub:'2002',name:'trinity'})).headers.get('location'),'/account/');
- assert.deepEqual((await taken.session()).account,{email:'held@mail.example',identities:[{platform:'linuxdo',label:'trinity'}]});
+ assert.deepEqual((await taken.session()).account,{email:'held@mail.example',identities:[{platform:'linuxdo',label:'trinity'}],membership:null,improve:true});
  assert.match((await taken.through({sub:'3003',name:'smith'})).headers.get('location'),/account_error=account_identity_exists$/);
  // A return that leaves the site is not followed.
  const away=visitor(base,await open());assert.equal((await away.through({sub:'4004',name:'cypher'},'?return=https%3A%2F%2Fevil.example%2F')).headers.get('location'),'/account/');
@@ -352,7 +382,7 @@ test('the mock deletes an account without a password only just after a platform 
  assert.deepEqual(await (await b.post('delete',{},csrf)).json(),{deleted:true,signedIn:false,account:null});
  assert.equal((await b.session()).signedIn,false);
  // The same person afterwards is a new account, with no address again.
- await b.through({sub:'1001',name:'neo'});assert.deepEqual((await b.session()).account,{email:null,identities:[{platform:'linuxdo',label:'neo'}]});
+ await b.through({sub:'1001',name:'neo'});assert.deepEqual((await b.session()).account,{email:null,identities:[{platform:'linuxdo',label:'neo'}],membership:null,improve:true});
  // Registration closed, or making accounts off: only someone already linked gets in.
  const closed=await start(t,{identities:['linuxdo'],registration:false}),c=visitor(closed.base,await closed.open());
  assert.match((await c.through({sub:'1',name:'a'})).headers.get('location'),/account_error=account_registration_closed$/);

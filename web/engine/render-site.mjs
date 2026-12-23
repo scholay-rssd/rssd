@@ -15,7 +15,7 @@ import {attachNotice,siteNotice} from './notice-page.mjs';
 import {prepareSnapshotAssets} from './publication-assets.mjs';
 import {attachSitePresentation} from './site-presentation.mjs';
 import {attachDisplayImages} from './display-images.mjs';
-import {loadLanguagePack} from './language-pack.mjs';
+import {loadLanguagePack,localeNames} from './language-pack.mjs';
 export {annualDate} from '../themes/journal/render.mjs';
 const renderers={'academic-v1':renderAcademic,'journal-v1':renderJournal};
 export async function buildSiteRelease({job,target,site=SITE,source,previousRoot,now=new Date()}){
@@ -34,7 +34,7 @@ export async function buildSiteRelease({job,target,site=SITE,source,previousRoot
  const localized=await renderLanguagePages({job,target,source,site,previousRoot,now,manifest,languagePack});
  const navigated=await finalizeLanguageNavigation({target,site,manifest:localized});
  await attachGuestbook({target,site,manifest:navigated});
- await attachAccount({target,site,manifest:navigated,noticeVersion:(await siteNotice({site,source}))?.version});
+ await attachAccount({target,site,manifest:navigated,noticeVersion:(await siteNotice({site,source}))?.version,englishName:localeNames(languagePack,'en')?.name});
  await attachNotice({target,site,source,manifest:navigated});
  const exported=await attachBrowserExports({target,site,manifest:navigated,snapshot:job.snapshot,languagePack});
  const presented=await attachSitePresentation({site,source,target,manifest:exported,languagePack});
