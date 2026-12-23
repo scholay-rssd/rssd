@@ -222,7 +222,7 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    const headers={};
    if(!visitor){visitor=randomBytes(24).toString('hex');headers['Set-Cookie']=`${COOKIE}=${visitor}.${sign('cookie:'+visitor)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`;}
    const email=accountOf(request);
-   return json(request,response,200,{csrf:sign('csrf:'+visitor),signedIn:Boolean(email),account:email?{...shown(email),identities:identitiesOf(email)}:null,registration,emailCodes,providers:identities},headers);
+   return json(request,response,200,{csrf:sign('csrf:'+visitor),signedIn:Boolean(email),account:email?{...shown(email),identities:identitiesOf(email)}:null,registration,emailCodes,providers:identities,notice:true},headers);
   }
   if(request.method==='GET'&&route==='me'){const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');return json(request,response,200,{account:shown(found.email),client:{id:found.clientId}});}
   if(request.method!=='POST')return false;

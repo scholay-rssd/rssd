@@ -21,9 +21,10 @@ const accountName=()=>account.email||account.identities.map(identityName).join('
 const startAddress=(id,ticked)=>BASE+'oauth/'+id+'/start?return='+encodeURIComponent(location.pathname+location.search)+(agreed(ticked).notice?'&notice='+VERSION:'');
 // The site's notice page, where it has one: signing in and registering then need the box ticked.
 const NOTICE=/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(document.body.dataset.notice||'')?document.body.dataset.notice:'';
-// The version that page states of itself. The Center is told it with the sign-in, and only when the box was ticked for it.
+// The version that page states of itself. The Center is told it with the sign-in, only when the box was ticked for it,
+// and only if its session says it takes one: a Center that does not know the field refuses the whole sign-in.
 const VERSION=/^[A-Za-z0-9._-]{1,64}$/.test(document.body.dataset.noticeVersion||'')?document.body.dataset.noticeVersion:'';
-const agreed=ticked=>NOTICE&&VERSION&&ticked?{notice:VERSION}:{};
+const agreed=ticked=>NOTICE&&VERSION&&account.notice&&ticked?{notice:VERSION}:{};
 const agreement=()=>NOTICE&&el('label',{class:'agree'},el('input',{required:true,type:'checkbox',name:'agreed',value:'yes'}),el('span',{text:'我已阅读并同意'}),el('a',{href:NOTICE,target:'_blank',rel:'noopener',text:'《隐私说明》'}));
 // A platform sign-in starts with a link, so the box is checked here: unticked, the link asks for it and goes nowhere.
 const platformLink=(id,text)=>el('a',{class:'button plain',href:startAddress(id),text,onclick:event=>{
@@ -55,7 +56,7 @@ async function open(){
  const data=await response.json().catch(()=>null);
  if(typeof data?.csrf!=='string'||!data.csrf)return 'off';
  const known=list=>(Array.isArray(list)?list:[]).filter(item=>typeof item?.label==='string'&&Object.hasOwn(PLATFORMS,item?.platform));
- csrf=data.csrf;account={signedIn:Boolean(data.signedIn),email:data.account?.email||null,registration:Boolean(data.registration),emailCodes:Boolean(data.emailCodes),
+ csrf=data.csrf;account={signedIn:Boolean(data.signedIn),email:data.account?.email||null,registration:Boolean(data.registration),emailCodes:Boolean(data.emailCodes),notice:data.notice===true,
   providers:(Array.isArray(data.providers)?data.providers:[]).filter(id=>Object.hasOwn(PLATFORMS,id)),identities:known(data.account?.identities)};return 'ready';
 }
 const send=(route,body)=>fetch(BASE+route,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'application/json','x-rssd-csrf':csrf},body:JSON.stringify(body||{})});

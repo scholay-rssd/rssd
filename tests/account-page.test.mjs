@@ -198,7 +198,7 @@ test('a site that offers a platform shows the way in as a plain link back to thi
 });
 
 test('the version of the notice goes with a sign-in the box was ticked for, and with nothing else',async()=>{
- const out=[200,{csrf:'c1',signedIn:false,registration:true,providers:['linuxdo']}],done=[201,{signedIn:true,account:{email:'reader@example.test'}}];
+ const out=[200,{csrf:'c1',signedIn:false,registration:true,providers:['linuxdo'],notice:true}],done=[201,{signedIn:true,account:{email:'reader@example.test'}}];
  const answers={'/api/account/session':out,'/api/account/sign-in':done,'/api/account/register':done},typed={email:'reader@example.test',password:'correct horse'};
  const last=(page,route)=>page.calls.filter(call=>call.url==='/api/account/'+route).at(-1).body;
  // The link's own handler: `ticked` is the box in the same card, undefined where the card has none.
@@ -216,10 +216,12 @@ test('the version of the notice goes with a sign-in the box was ticked for, and 
  assert.deepEqual(follow(page,'用 LINUX DO 登录',false),{href:START+encodeURIComponent('/account/'),stopped:true,asked:true});
  assert.deepEqual(follow(page,'用 LINUX DO 登录',true),{href:START+encodeURIComponent('/account/')+'&notice=2',stopped:false,asked:false});
  // Linking a platform to an account that is signed in asks for nothing and says nothing.
- page=await run({...asks,answers:{...answers,'/api/account/session':[200,{csrf:'c1',signedIn:true,account:{email:'reader@example.test',identities:[]},registration:true,providers:['linuxdo']}]}});
+ page=await run({...asks,answers:{...answers,'/api/account/session':[200,{csrf:'c1',signedIn:true,account:{email:'reader@example.test',identities:[]},registration:true,providers:['linuxdo'],notice:true}]}});
  assert.deepEqual(follow(page,'绑定 LINUX DO',undefined),{href:START+encodeURIComponent('/account/'),stopped:false,asked:false});
- // Without a notice, without its version, or with one the Center would refuse, a sign-in is as it was.
- for(const none of [{notice:undefined,noticeVersion:undefined},{noticeVersion:undefined},{notice:undefined},{noticeVersion:'第二版'}]){
+ // Without a notice, without its version, with one the Center would refuse, or at a Center that does not say it takes
+ // one (it would refuse the sign-in itself), a sign-in is as it was.
+ const silent={answers:{...answers,'/api/account/session':[200,{...out[1],notice:undefined}]}};
+ for(const none of [{notice:undefined,noticeVersion:undefined},{noticeVersion:undefined},{notice:undefined},{noticeVersion:'第二版'},silent]){
   page=await run({...asks,...none});assert.equal(follow(page,'用 LINUX DO 登录',true).href,START+encodeURIComponent('/account/'));
   await submit(page,'登录',{...typed,agreed:'yes'});assert.deepEqual(last(page,'sign-in'),typed);
  }

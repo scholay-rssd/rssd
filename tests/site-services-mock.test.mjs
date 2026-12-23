@@ -75,7 +75,7 @@ test('the mock registers, signs in and out, and counts a signed-in visitor again
  };
  const ask=()=>fetch(base+'/api/ai/chat',{method:'POST',headers:headers(),body:JSON.stringify({messages:[{role:'user',content:'问'}]})});
  // The account routes share the visitor cookie and its token with the AI routes.
- assert.deepEqual(await (await call('session')).json(),{csrf:b.session.csrf,signedIn:false,account:null,registration:true,emailCodes:false,providers:[]});
+ assert.deepEqual(await (await call('session')).json(),{csrf:b.session.csrf,signedIn:false,account:null,registration:true,emailCodes:false,providers:[],notice:true});
  assert.equal((await ask()).status,200);await failure(await ask(),'ai_daily_limit');
  await failure(await call('register',{email:'reader',password:'long enough'}),'account_invalid_email');
  await failure(await call('register',{email:'reader@mail.example',password:'short'}),'account_invalid_password');
