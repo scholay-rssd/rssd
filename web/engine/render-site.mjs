@@ -11,6 +11,7 @@ import {finalizeLanguageNavigation} from './language-navigation.mjs';
 import {attachBrowserExports} from './browser-export/build.mjs';
 import {attachGuestbook} from './guestbook-page.mjs';
 import {attachAccount} from './account-page.mjs';
+import {attachNotice} from './notice-page.mjs';
 import {prepareSnapshotAssets} from './publication-assets.mjs';
 import {attachSitePresentation} from './site-presentation.mjs';
 import {attachDisplayImages} from './display-images.mjs';
@@ -34,6 +35,7 @@ export async function buildSiteRelease({job,target,site=SITE,source,previousRoot
  const navigated=await finalizeLanguageNavigation({target,site,manifest:localized});
  await attachGuestbook({target,site,manifest:navigated});
  await attachAccount({target,site,manifest:navigated});
+ await attachNotice({target,site,source,manifest:navigated});
  const exported=await attachBrowserExports({target,site,manifest:navigated,snapshot:job.snapshot,languagePack});
  const presented=await attachSitePresentation({site,source,target,manifest:exported,languagePack});
  // Last, so every page that shows an oversized image points at its display copy.

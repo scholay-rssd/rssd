@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,symlink} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {attachNotice,loadNotice} from '../web/engine/notice-page.mjs';
+
+const site=(notice='/privacy/')=>({id:'demo',name:'A & <site>',origin:'https://demo.example',services:{account:{enabled:true,pool:'demo',...(notice?{notice}:{})}}});
+async function folders(text){
+ const source=await mkdtemp(join(tmpdir(),'notice-source-')),target=await mkdtemp(join(tmpdir(),'notice-target-'));
+ await mkdir(join(source,'sites/notice'),{recursive:true});
+ if(text!==undefined)await writeFile(join(source,'sites/notice/demo.md'),text);
+ return {source,target};
+}
+const TEXT='# 隐私说明\n\n生效日期：2026-12-23\n\n## 存什么\n\n| 什么时候 | 存什么 |\n| --- | --- |\n| 登录 | 邮箱 |\n\n- 代码在 <https://code.example/repo>\n- [账号页](/account/)\n\n<script>alert(1)</script>\n';
+
+test('a site that names a notice page gets it at that path, as written',async()=>{
+ const {source,target}=await folders(TEXT),manifest={hashes:{}};
+ await attachNotice({target,site:site(),source,manifest});
+ const html=await readFile(join(target,'privacy/index.html'),'utf8');
+ assert.match(html,/<title>隐私说明 · A &amp; &lt;site&gt;<\/title><link rel="canonical" href="https:\/\/demo\.example\/privacy\/">/);
+ assert.match(html,/<h1>隐私说明<\/h1>/);assert.match(html,/<h2>存什么<\/h2>/);assert.match(html,/<table>[\s\S]*<td>邮箱<\/td>/);
+ // A link elsewhere opens beside the page; a link on the site does not.
+ assert.match(html,/<a href="https:\/\/code\.example\/repo" target="_blank" rel="noopener">/);assert.match(html,/<a href="\/account\/">账号页<\/a>/);
+ // HTML in the source is text. The page has one stylesheet of its own, no script and nothing inline.
+ assert.match(html,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+ assert.doesNotMatch(html,/<script|<style|style="|\son[a-z]+=/);assert.match(html,/<link rel="stylesheet" href="\/privacy\/style\.css">/);
+ assert.deepEqual(Object.keys(manifest.hashes).sort(),['privacy/index.html','privacy/style.css']);assert.deepEqual(manifest.notice,{version:1,route:'/privacy/'});
+ assert.match(await readFile(join(target,'privacy/style.css'),'utf8'),/overflow-x:auto/);
+});
+
+test('no path, no page; a path without a notice, or one that is already a page, is refused',async()=>{
+ const {source,target}=await folders(TEXT),manifest={hashes:{}};
+ assert.equal(await attachNotice({target,site:site(null),source,manifest}),manifest);assert.deepEqual(manifest.hashes,{});
+ assert.equal(await attachNotice({target,site:{...site(),services:{account:{enabled:false,pool:'demo',notice:'/privacy/'}}},source,manifest}),manifest);
+ const empty=await folders();
+ await assert.rejects(attachNotice({target:empty.target,site:site(),source:empty.source,manifest:{hashes:{}}}),/sites\/notice\/demo\.md is missing/);
+ await mkdir(join(target,'news'),{recursive:true});await writeFile(join(target,'news/index.html'),'x');
+ await assert.rejects(attachNotice({target,site:site('/news/'),source,manifest:{hashes:{}}}),/would replace news\/index\.html/);
+ assert.equal(await readFile(join(target,'news/index.html'),'utf8'),'x');
+});
+
+test('a notice needs a title, and is never read through a link',async()=>{
+ const untitled=await folders('没有标题的说明\n');
+ await assert.rejects(loadNotice(untitled.source,'demo'),/Invalid notice page/);
+ const linked=await folders();await writeFile(join(linked.source,'elsewhere.md'),TEXT);
+ await symlink(join(linked.source,'elsewhere.md'),join(linked.source,'sites/notice/demo.md'));
+ await assert.rejects(loadNotice(linked.source,'demo'),/symlink/);
+ await assert.rejects(loadNotice(linked.source,'../demo'),/Invalid notice site ID/);
+ assert.equal(await loadNotice(untitled.source,'other'),null);
+});
