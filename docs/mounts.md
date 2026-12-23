@@ -43,7 +43,7 @@
 
 | 挂载类型 | 名称 | 角色 | 数据来源 |
 | --- | --- | --- | --- |
-| `signals` | 热榜与标签 | 线索 | Center 的热榜账本（TikHub 采集） |
+| `signals` | 热榜与标签 | 线索 | Center 的平台热词账本（TikHub 采集）。全网热榜（NewsNow）不是挂载，见表后的说明 |
 | `web`（关键词） | 联网搜索 | 线索 | 搜索结果，读取页面前只是候选 |
 | `web`（网址） | 已知网页 | 证据 | 读取到的公开页面 |
 | `rss` | RSS 资料库 | 由任务指定 | 本机 RSS 资料库 |
@@ -52,12 +52,16 @@
 | `minicod` | 期刊与论文（Minicod） | 证据 | 经 Center 查询 Minicod：期刊数据、投稿评论，按 DOI 查论文 |
 | `existing` | 已有资料 | 背景 | 本站已有作品、日历、历史记录 |
 
+`signals` 在界面上的名字是“热榜与标签”，读的是平台热词：从 TikHub 采来的各平台热搜词和话题（代码里叫 `labels`）。
+全网热榜是另一样东西：自部署的 NewsNow 采来的各站热榜标题（代码里叫 `hot`），只有所有者能在 Center 的看板上看，
+设备读不到，现在不是任何一种挂载。两者的区别见 [connectors.md](./connectors.md) 第二节和根目录 `CLAUDE.md` 的“用词”。
+
 可用范围：
 
 - 桌面端交互写作：可用。
 - 无人值守的单篇产出（`desktop/scripts/agent/headless/produce.mjs` 的 `--mount`）：可用。
 - Center 订单：`web`（网址）、`stage` 和 `minicod` 可以写在选题简述开头的 `mount:` 行里，设备认领后、动笔前读取（`scripts/rssd-order-materials.mjs`），读到的内容冻结在任务目录的 `order-materials.json`。
-- 选题入池：热榜可用。`rssd center pool-leads` 列出热榜词作为线索（`scripts/rssd-topic-leads.mjs`），
+- 选题入池：平台热词可用。`rssd center pool-leads` 列出平台热词作为线索（`scripts/rssd-topic-leads.mjs`），
   选题连同线索用 `rssd center pool-add` 入池（`scripts/rssd-topic-pool.mjs`）。
 - 调度器的即时选题（`scripts/rssd-multisite-*.mjs`）：不可用。它要求每个题在选题时就带已核验并冻结的
   一手来源，线索只来自各栏目配置的 RSS。
@@ -69,7 +73,7 @@
 锚点和末尾斜杠）、RSS 编号或 GitHub 文件路径，对回本篇读到的证据。对上的写进
 本篇读取记录的 `citations`，标签为 `source:<来源 ID>`，每次成稿重写；手工记录的引用保留。对不上的，
 以及只读到摘要（`缺正文`）的，记为首个引用行的私有 verification 待办，`notebook_check` 的
-`notices` 里也会列出，但不阻止成稿。热榜和线索类挂载的读取不算读过来源；作者在界面上确认过的
+`notices` 里也会列出，但不阻止成稿。平台热词和线索类挂载的读取不算读过来源；作者在界面上确认过的
 来源（`reviewed`）不需要读取记录。
 
 读取记录有三条来路：
@@ -134,8 +138,8 @@
 另外四处：
 
 - GitHub 同时出现在“取材来源”和“应用连接”中，两者相互独立。
-- `labels` 在代码里指各平台热榜的采集账本（[LABELS.md](../center/rssd/LABELS.md)），
-  与文章的数据标注无关。
+- `labels` 在代码里指平台热词的采集账本（[LABELS.md](../center/rssd/LABELS.md)），
+  与文章的数据标注无关。全网热榜在代码里叫 `hot`（[HOT.md](../center/rssd/HOT.md)），是另一份账本。
 - `topic` 指选题（`scripts/rssd-topic-*.mjs`、需求上的 `topicKey`、拒绝码 `topic_repeat`）。
   笔记里的 `#话题` 在代码里叫 `tags`。
 - 人格的“署名”与栏目规则里的“品牌署名”不同：前者是文章的作者名，后者是文末的品牌尾注。
@@ -175,10 +179,10 @@
   rssd center pool-add --workspace pets --section daily-cat --file topics.json
   ```
 
-  第一条列出热榜词；由人或代理据此写出选题文件（每条有标题和简述，并把所用的线索放进 `lead`），
+  第一条列出平台热词；由人或代理据此写出选题文件（每条有标题和简述，并把所用的线索放进 `lead`），
   第二条入池。Center 会拒绝与本栏目已有作品或未完成需求重复的题。
 - 要求：热点只用于产生题目；题目确定后，认领的一方仍须读取一手来源作为证据。
-- 未做：从热榜词到题目这一步不是自动的；调度器的即时选题不读热榜。
+- 未做：从平台热词到题目这一步不是自动的；调度器的即时选题不读平台热词。全网热榜还没有接到选题上。
 
 ## 六、例：用 Minicod 写期刊介绍
 
