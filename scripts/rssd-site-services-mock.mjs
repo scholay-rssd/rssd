@@ -6,7 +6,7 @@
 //   node scripts/rssd-site-services-mock.mjs [--port 8791] [--origin http://localhost:5173]
 //        [--client ime=xsime://sign-in]
 //        [--daily 3] [--daily-signed-in 30] [--per-minute 10] [--delay 40] [--models fast,deep] [--own-key]
-//        [--no-registration] [--email-codes] [--account-pages] [--notice /privacy/]
+//        [--no-registration] [--email-codes] [--account-pages] [--notice /privacy/] [--agreement TEXT] [--improve TEXT]
 //        [--identities linuxdo] [--no-identity-create]
 //        [--platform linuxdo[=http://127.0.0.1:5187]] [--daily-platform 100] [--platform-sandbox]
 //
@@ -20,7 +20,8 @@
 // --account-pages also serves the engine's account pages at /account/ and /account/authorize/, so a
 // client application can be taken through a whole sign-in in a browser without a site. --notice names the
 // site's notice page, as `services.account.notice` does: the pages then ask for agreement before a sign-in, and
-// send its version, 1 here. The mock checks the form of a version and keeps none.
+// send its version, 1 here. The mock checks the form of a version and keeps none. --agreement and --improve are the
+// site's own words of the same names: what else the box says, and the name of the switch for improving the site's AI.
 // --identities linuxdo adds sign-in with an outside platform ("用 LINUX DO 登录", docs/app-platform-callers.md):
 // GET /api/account/oauth/linuxdo/start and …/callback, both redirects, and POST /api/account/credentials.
 // The mock is the platform too: its consent page is /mock/oauth/linuxdo/authorize, where you type who you are there.
@@ -40,10 +41,10 @@ import {pathToFileURL} from 'node:url';
 const PAGES={'/account/':['account/index.html','text/html; charset=utf-8'],'/account/authorize/':['account/authorize/index.html','text/html; charset=utf-8'],
  '/account/style.css':['account/style.css','text/css; charset=utf-8'],'/account/app.js':['account/app.js','text/javascript; charset=utf-8']};
 // Builds those pages into a temporary folder and returns it, for the `pages` option.
-export async function buildAccountPages({name='Mock site',origin='http://127.0.0.1',accent,notice,noticeVersion='1'}={}){
+export async function buildAccountPages({name='Mock site',origin='http://127.0.0.1',accent,notice,agreement,improve,noticeVersion='1'}={}){
  const {attachAccount}=await import('../web/engine/account-page.mjs');
  const target=await mkdtemp(join(tmpdir(),'rssd-account-pages-'));
- await attachAccount({target,site:{name,origin,accent,services:{account:{enabled:true,pool:'mock',...(notice?{notice}:{})}}},manifest:{hashes:{}},noticeVersion});
+ await attachAccount({target,site:{name,origin,accent,services:{account:{enabled:true,pool:'mock',notice,agreement,improve}}},manifest:{hashes:{}},noticeVersion});
  return target;
 }
 // The application ID the mock's forum knows; a real one is assigned by the platform.
@@ -56,7 +57,7 @@ export const ERRORS={
  ai_rate_limited:[429,'说得太快了，请稍后再问'],ai_daily_limit:[429,'今天的次数已用完，请明天再来'],ai_site_budget:[429,'本站的额度已用尽，请稍后再来'],
  ai_busy:[503,'现在使用的人较多，请稍后再试'],ai_upstream_unreachable:[502,'模型服务暂时连不上，请稍后再试'],ai_upstream_error:[502,'模型服务暂时不可用，请稍后再试'],
  ai_upstream_rejected:[502,'模型服务暂时不可用，请稍后再试'],ai_own_key_disabled:[403,'本站未开放自带密钥'],ai_own_key_endpoint:[403,'不支持这个模型服务地址'],
- ai_invalid_own_key:[400,'自带密钥格式不正确'],ai_own_key_rejected:[401,'Incorrect API key'],
+ ai_invalid_own_key:[400,'自带密钥格式不正确'],ai_own_key_rejected:[401,'Incorrect API key'],ai_content_refused:[400,'这段内容没有通过审核，请换个说法再试'],
  account_session_required:[403,'请刷新页面后重试'],account_invalid_request:[400,'请求格式不正确'],account_invalid_email:[400,'邮箱格式不正确'],
  account_invalid_password:[400,'密码需要 8 到 200 个字符'],account_registration_closed:[403,'本站暂未开放注册'],account_email_taken:[409,'这个邮箱已经注册，请直接登录'],
  account_sign_in_failed:[401,'邮箱或密码不正确'],account_sign_in_required:[401,'请先登录'],account_wrong_password:[403,'当前密码不正确'],
@@ -85,6 +86,9 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
  const emailOf=key=>key.includes('@')?key:null;
  const identitiesOf=key=>[...links].filter(([,link])=>link.account===key).map(([id,link])=>({platform:id.split(':')[0],label:link.label}));
  const shown=key=>({email:emailOf(key)});
+ // The account as `session`, `token` and `me` all tell it. improveOff: accounts that do not let the site keep their
+ // conversations to improve its AI; the mock keeps none of anybody.
+ const improveOff=new Set(),told=key=>({...shown(key),identities:identitiesOf(key),membership:null,improve:!improveOff.has(key)});
  const day=()=>new Date(now()).toISOString().slice(0,10);
  const cookie=(request,name)=>(request.headers.cookie||'').split(/;\s*/).find(part=>part.startsWith(name+'='))?.slice(name.length+1)||'';
  const visitorOf=request=>{
@@ -211,7 +215,7 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
  const noticeOf=value=>{if(value!==undefined&&(typeof value!=='string'||!/^[A-Za-z0-9._-]{1,64}$/.test(value)))throw new Refusal('account_invalid_request');};
  const setPassword=(email,secret)=>{const salt=randomBytes(16).toString('hex');accounts.set(email,{salt,hash:digest(salt,secret)});for(const [token,owner] of sessions)if(owner===email)sessions.delete(token);for(const item of held)if(item.email===email)held.delete(item);for(const [code,grant] of grants)if(grant.email===email)grants.delete(code);};
  // Deleting an account, as at the Center: the account, its sessions, client tokens, codes and mailed codes.
- const forget=email=>{accounts.delete(email);for(const [id,link] of links)if(link.account===email)links.delete(id);for(const [token,owner] of sessions)if(owner===email)sessions.delete(token);for(const item of held)if(item.email===email)held.delete(item);
+ const forget=email=>{accounts.delete(email);improveOff.delete(email);for(const [id,link] of links)if(link.account===email)links.delete(id);for(const [token,owner] of sessions)if(owner===email)sessions.delete(token);for(const item of held)if(item.email===email)held.delete(item);
   for(const [code,grant] of grants)if(grant.email===email)grants.delete(code);for(const [code,owner] of codes)if(owner===email)codes.delete(code);for(const key of mailed.keys())if(key.endsWith(':'+email))mailed.delete(key);};
  const matches=(email,secret)=>{const account=accounts.get(email);return Boolean(account?.hash)&&typeof secret==='string'&&equal(account.hash,digest(account.salt,secret));};
  const signedInAs=(email,via=false)=>{const token='rssd_acct_'+randomBytes(32).toString('base64url');sessions.set(token,email);if(via)fresh.set(token,now());return {'Set-Cookie':`${ACCOUNT_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=5184000`};};
@@ -222,15 +226,15 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    const headers={};
    if(!visitor){visitor=randomBytes(24).toString('hex');headers['Set-Cookie']=`${COOKIE}=${visitor}.${sign('cookie:'+visitor)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`;}
    const email=accountOf(request);
-   return json(request,response,200,{csrf:sign('csrf:'+visitor),signedIn:Boolean(email),account:email?{...shown(email),identities:identitiesOf(email)}:null,registration,emailCodes,providers:identities,notice:true},headers);
+   return json(request,response,200,{csrf:sign('csrf:'+visitor),signedIn:Boolean(email),account:email?told(email):null,registration,emailCodes,providers:identities,notice:true},headers);
   }
-  if(request.method==='GET'&&route==='me'){const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');return json(request,response,200,{account:shown(found.email),client:{id:found.clientId}});}
+  if(request.method==='GET'&&route==='me'){const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');return json(request,response,200,{account:told(found.email),client:{id:found.clientId}});}
   if(request.method!=='POST')return false;
   // The client's own calls: no cookie and no page.
   // `spent` holds the refresh tokens this sign-in has used up, through every refresh.
   const issue=(email,clientId,spent=[])=>{
    const item={email,clientId,spent,access:'rssd_at_'+randomBytes(32).toString('base64url'),refresh:'rssd_rt_'+randomBytes(32).toString('base64url'),accessExpires:now()+accessSeconds*1000};
-   held.add(item);return {tokenType:'Bearer',accessToken:item.access,expiresIn:accessSeconds,refreshToken:item.refresh,account:shown(email)};
+   held.add(item);return {tokenType:'Bearer',accessToken:item.access,expiresIn:accessSeconds,refreshToken:item.refresh,account:told(email)};
   };
   if(route==='token'){
    let body;try{body=JSON.parse(raw.toString('utf8'));}catch{throw new Refusal('account_invalid_request');}
@@ -255,6 +259,10 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    throw new Refusal('account_invalid_request');
   }
   if(route==='token/revoke'){const body=fields(raw,['refreshToken']);for(const item of held)if(equal(item.refresh,body.refreshToken))held.delete(item);return json(request,response,201,{signedIn:false});}
+  // The switch for improving the site's AI, from a page with its cookie or from a client with its token.
+  const improve=email=>{const body=fields(raw,['agree','notice']);noticeOf(body.notice);if(typeof body.agree!=='boolean')throw new Refusal('account_invalid_request');
+   improveOff[body.agree?'delete':'add'](email);return json(request,response,201,{improve:body.agree});};
+  if(route==='improve'&&/^Bearer /i.test(request.headers.authorization||'')){const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');return improve(found.email);}
   // Deleting an account from a client: its access token names the account, no page and no cookie.
  if(route==='delete'&&/^Bearer /i.test(request.headers.authorization||'')){
   const found=bearerOf(request);if(!found)throw new Refusal('account_token_invalid');
@@ -319,11 +327,12 @@ export function createMockServer({origin=null,daily=3,dailySignedIn=30,registrat
    if(emailCodes&&!spend(email,'register',body.code))throw new Refusal('account_email_code_invalid');
    if(accounts.has(email))throw new Refusal('account_email_taken');
    // The account moves under its address; its sessions, client sign-ins and links follow it.
-   const salt=randomBytes(16).toString('hex');accounts.delete(key);accounts.set(email,{salt,hash:digest(salt,secret)});
+   const salt=randomBytes(16).toString('hex');accounts.delete(key);accounts.set(email,{salt,hash:digest(salt,secret)});if(improveOff.delete(key))improveOff.add(email);
    for(const [token,owner] of sessions)if(owner===key)sessions.set(token,email);
    for(const item of held)if(item.email===key)item.email=email;for(const grant of grants.values())if(grant.email===key)grant.email=email;for(const link of links.values())if(link.account===key)link.account=email;
    return json(request,response,201,{signedIn:true,account:{email,identities:identitiesOf(email)}});
   }
+  if(route==='improve'){const email=accountOf(request);if(!email)throw new Refusal('account_sign_in_required');return improve(email);}
   if(route==='sign-out'){sessions.delete(cookie(request,ACCOUNT_COOKIE));return json(request,response,201,{signedIn:false,account:null},signedOut);}
   if(route==='password'){
    const email=accountOf(request);if(!email)throw new Refusal('account_sign_in_required');
@@ -500,7 +509,7 @@ function options(argv){
   else if(name==='--identities'){result.identities=value().split(',').map(item=>item.trim()).filter(Boolean);if(result.identities.some(id=>id!=='linuxdo'))throw Error('--identities knows linuxdo only');}
   else if(name==='--no-identity-create')result.identityCreate=false;
   else if(name==='--account-pages')result.accountPages=true;
-  else if(name==='--notice')result.notice=value();
+  else if(['--notice','--agreement','--improve'].includes(name))result[name.slice(2)]=value();
   else if(name==='--client'){
    // --client id=redirect-uri[,redirect-uri]  (repeatable)
    const [id,uris]=value().split(/=(.*)/s);if(!/^[a-z][a-z0-9-]{1,48}$/.test(id||'')||!uris)throw Error('--client needs id=redirect-uri');
@@ -530,8 +539,8 @@ function options(argv){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  let parsed;try{parsed=options(process.argv.slice(2));}catch(error){console.error(error.message);process.exit(2);}
- const {port=8791,accountPages,notice,...rest}=parsed;
- if(accountPages)rest.pages=await buildAccountPages({origin:'http://127.0.0.1:'+port,notice});
+ const {port=8791,accountPages,notice,agreement,improve,...rest}=parsed;
+ if(accountPages)rest.pages=await buildAccountPages({origin:'http://127.0.0.1:'+port,notice,agreement,improve});
  // Loopback only: this is a development aid, not a service.
  createMockServer(rest).listen(port,'127.0.0.1',()=>console.log(`Site services mock: http://127.0.0.1:${port}/api/ai/* and /api/account/*`+(rest.pages?`, pages at /account/`:'')+(rest.platform?`, ${rest.platform.id} users at /api/ai/platform/${rest.platform.id}/chat`:'')));
 }

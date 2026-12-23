@@ -42,6 +42,14 @@ test('a site with the account service gets its account pages, and only such a si
  for(const file of ['account/index.html','account/authorize/index.html'])assert.match(await readFile(join(target,file),'utf8'),/ data-notice="\/privacy\/" data-notice-version="2">/);
  await attachAccount({target,site,manifest:{hashes:{}},noticeVersion:'2'});
  assert.doesNotMatch(await readFile(join(target,'account/index.html'),'utf8'),/data-notice/);
+ // The site's own words are on both pages, as text. What the box says besides is nothing without the notice it is about.
+ const words={agreement:'发给 "A" 的内容会交给 <B> 处理',improve:'帮助改进 "A"'},withWords=more=>({...site,services:{...site.services,account:{...site.services.account,...words,...more}}});
+ await attachAccount({target,site:withWords({notice:'/privacy/'}),manifest:{hashes:{}},noticeVersion:'2'});
+ for(const file of ['account/index.html','account/authorize/index.html'])
+  assert.match(await readFile(join(target,file),'utf8'),/ data-notice="\/privacy\/" data-notice-version="2" data-agreement="发给 &quot;A&quot; 的内容会交给 &lt;B&gt; 处理" data-improve="帮助改进 &quot;A&quot;">/);
+ await attachAccount({target,site:withWords({}),manifest:{hashes:{}}});
+ const only=await readFile(join(target,'account/index.html'),'utf8');assert.doesNotMatch(only,/data-agreement/);assert.match(only,/ data-improve="/);
+ await attachAccount({target,site,manifest:{hashes:{}}});assert.doesNotMatch(await readFile(join(target,'account/index.html'),'utf8'),/data-improve/);
  const script=await readFile(join(target,'account/app.js'),'utf8');
  assert.match(script,/type:'checkbox',name:'agreed'/);assert.match(script,/required:true,type:'checkbox'/);
  assert.doesNotMatch(await readFile(join(target,'account/app.js'),'utf8'),/innerHTML|insertAdjacentHTML|document\.write|eval\(/);
@@ -54,7 +62,7 @@ test('account pages carry no analytics',()=>{
 });
 
 // Enough of a document for the page's script: elements that keep their children, text and listeners.
-function fakePage({path,search='',answers,notice,noticeVersion}){
+function fakePage({path,search='',answers,...words}){
  class Node{
   constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.listeners={};this.className='';this.dataset={};this.disabled=false;this.own='';}
   set textContent(value){this.children=[];this.own=String(value);}
@@ -66,7 +74,8 @@ function fakePage({path,search='',answers,notice,noticeVersion}){
   find(test){for(const child of this.children){if(typeof child==='string')continue;if(test(child))return child;const found=child.find(test);if(found)return found;}return null;}
  }
  const ids={view:new Node('div'),site:new Node('p'),title:new Node('h1'),lead:new Node('p')},body=new Node('body'),calls=[],left=[],replaced=[];
- Object.assign(body.dataset,{siteName:'Demo',...(notice?{notice}:{}),...(noticeVersion?{noticeVersion}:{})});
+ // notice, noticeVersion, agreement, improve: what the page's body says of the site (web/engine/account-page.mjs).
+ for(const [name,value] of Object.entries({siteName:'Demo',...words}))if(value)body.dataset[name]=value;
  const document={querySelector:selector=>ids[selector.slice(1)],createElement:tag=>new Node(tag),body,documentElement:{style:{setProperty(){}}}};
  const location={pathname:path,search,assign:address=>left.push(address)};
  const fetch=async(url,options={})=>{
@@ -85,28 +94,36 @@ const request='?client_id=ime&redirect_uri=xsime%3A%2F%2Fsign-in&code_challenge=
 const sent={clientId:'ime',redirectUri:'xsime://sign-in',codeChallenge:'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',codeChallengeMethod:'S256',state:'state-0123456789'};
 const signedIn=[200,{csrf:'c1',signedIn:true,account:{email:'reader@example.test'},registration:true}];
 const run=async options=>{const page=fakePage(options);vm.runInNewContext(script,page.context);await page.settle();return page;};
+// A form sent the way a click on its button sends it, with these values in its fields.
+const submit=async(page,text,values={})=>{
+ page.context.FormData=class{[Symbol.iterator](){return Object.entries(values)[Symbol.iterator]();}};
+ const form=page.view.find(node=>node.tag==='form'&&node.find(child=>child.tag==='button'&&child.textContent===text));
+ await form.listeners.submit({preventDefault(){}});await page.settle();
+};
 
 test('the authorize page leaves for a client only after the Center has named it',async()=>{
  // A client the site has not listed: an error, and the page stays where it is.
  let page=await run({path:'/account/authorize/',search:request,answers:{'/api/account/session':signedIn,'/api/account/authorize/check':[400,{error:{code:'account_client_unknown',message:'这个应用没有在本站登记'}}]}});
- assert.match(page.view.textContent,/这个登录请求无效/);assert.equal(page.button('同意并回到应用'),null);assert.deepEqual(page.left,[]);
+ assert.match(page.view.textContent,/这个登录请求无效/);assert.equal(page.button('用这个账号继续'),null);assert.equal(page.button('登录'),null);assert.deepEqual(page.left,[]);
  assert.deepEqual(page.calls.at(-1),{url:'/api/account/authorize/check',method:'POST',csrf:'c1',body:sent});
 
  // An address with a value missing asks the Center nothing.
  page=await run({path:'/account/authorize/',search:request.replace(/&state=[^&]*/,''),answers:{'/api/account/session':signedIn}});
  assert.match(page.view.textContent,/登录请求不完整/);assert.deepEqual(page.calls.map(call=>call.url),['/api/account/session']);assert.deepEqual(page.left,[]);
 
- // Signed out: the request is named and the visitor signs in first. Nothing to agree to yet.
+ // Signed out: the request is named above the sign-in, with what signing in leads to.
  page=await run({path:'/account/authorize/',search:request,answers:{'/api/account/session':[200,{csrf:'c1',signedIn:false,registration:false}],'/api/account/authorize/check':[201,{client:{id:'ime',name:'犀术输入法'},signedIn:false}]}});
- assert.match(page.view.textContent,/「犀术输入法」想用你在本站的账号登录/);assert.ok(page.button('登录'));assert.equal(page.button('同意并回到应用'),null);assert.equal(page.button('还没有账号，去注册'),null);
+ assert.match(page.view.textContent,/^「犀术输入法」想用你的账号登录登录后会回到那个应用.*如果不是你点的登录，请关闭这个页面/);assert.ok(page.button('登录'));assert.equal(page.button('用这个账号继续'),null);assert.equal(page.button('还没有账号，去注册'),null);assert.deepEqual(page.left,[]);
  assert.equal(page.title.textContent,'应用登录');
 
- // Signed in and agreeing: the page goes to the address the Center answers with, not one it builds.
+ // Signed in already: asked, and only then to the address the Center answers with, not one the page builds.
  const answers={'/api/account/session':signedIn,'/api/account/authorize/check':[201,{client:{id:'ime',name:'犀术输入法'},signedIn:true}],'/api/account/authorize':[201,{callback:'xsime://sign-in?code=rssd_code_x&state=state-0123456789'}]};
  page=await run({path:'/account/authorize/',search:request,answers});
- assert.match(page.view.textContent,/「犀术输入法」请求登录.*reader@example\.test/);assert.deepEqual(page.left,[]);
- await page.button('同意并回到应用').listeners.click();await page.settle();
- assert.deepEqual(page.left,['xsime://sign-in?code=rssd_code_x&state=state-0123456789']);assert.deepEqual(page.calls.at(-1).body,sent);assert.match(page.view.textContent,/已同意/);
+ assert.match(page.view.textContent,/「犀术输入法」想用你的账号登录.*reader@example\.test.*如果你没有在那个应用里点过登录，请选取消/);assert.deepEqual(page.left,[]);assert.equal(page.calls.some(call=>call.url==='/api/account/authorize'),false);
+ await page.button('用这个账号继续').listeners.click();await page.settle();
+ assert.deepEqual(page.left,['xsime://sign-in?code=rssd_code_x&state=state-0123456789']);assert.deepEqual(page.calls.at(-1).body,sent);assert.match(page.view.textContent,/已登录，正在回到应用/);
+ // A browser that does not open the application by itself has the way there as a link.
+ assert.equal(page.link('没有反应？点这里回到应用').attributes.href,'xsime://sign-in?code=rssd_code_x&state=state-0123456789');
 
  // Refusing tells the client so, at the address the Center accepted.
  page=await run({path:'/account/authorize/',search:request,answers});
@@ -115,8 +132,47 @@ test('the authorize page leaves for a client only after the Center has named it'
 
  // A refusal from the Center on agreeing is shown and the page stays.
  page=await run({path:'/account/authorize/',search:request,answers:{...answers,'/api/account/authorize':[429,{error:{code:'account_rate_limited',message:'操作太频繁，请稍后再试'}}]}});
- await page.button('同意并回到应用').listeners.click();await page.settle();
- assert.deepEqual(page.left,[]);assert.match(page.view.textContent,/操作太频繁/);assert.equal(page.button('同意并回到应用').disabled,false);
+ await page.button('用这个账号继续').listeners.click();await page.settle();
+ assert.deepEqual(page.left,[]);assert.match(page.view.textContent,/操作太频繁/);assert.equal(page.button('用这个账号继续').disabled,false);
+});
+
+test('whoever signs in or registers for a client goes straight back to it, and nobody else does',async()=>{
+ const out=more=>[200,{csrf:'c1',signedIn:false,account:null,registration:true,...more}],done=[201,{signedIn:true,account:{email:'reader@example.test'}}];
+ const callback='xsime://sign-in?code=rssd_code_x&state=state-0123456789',typed={email:'reader@example.test',password:'correct horse'};
+ const answers={'/api/account/session':out(),'/api/account/authorize/check':[201,{client:{id:'ime',name:'犀术输入法'},signedIn:false}],'/api/account/sign-in':done,'/api/account/register':done,'/api/account/password/reset':[201,{signedIn:false,account:null}],'/api/account/authorize':[201,{callback}]};
+ const asks={path:'/account/authorize/',search:request,answers},urls=page=>page.calls.map(call=>call.url.replace('/api/account/','')),asked=page=>urls(page).includes('authorize');
+ // Signing in: the request that was checked is the one that is agreed to, after the sign-in and without a question.
+ let page=await run(asks);await submit(page,'登录',typed);
+ assert.deepEqual(urls(page),['session','authorize/check','sign-in','authorize']);assert.deepEqual(page.calls.at(-1),{url:'/api/account/authorize',method:'POST',csrf:'c1',body:sent});
+ assert.deepEqual(page.left,[callback]);assert.match(page.view.textContent,/已登录，正在回到应用/);assert.equal(page.button('用这个账号继续'),null);
+ // Registering, with a mailed code or without, is the same.
+ for(const emailCodes of [false,true]){
+  page=await run({...asks,answers:{...answers,'/api/account/session':out({emailCodes})}});
+  await page.button('还没有账号，去注册').listeners.click();await submit(page,'注册并登录',{...typed,code:'123456'});assert.deepEqual(page.left,[callback]);
+ }
+ // A forgotten password set anew is not a sign-in; the sign-in after it is.
+ page=await run(asks);await page.button('忘记密码').listeners.click();await submit(page,'设新密码',{code:'rssd_reset_x',password:typed.password});
+ assert.equal(asked(page),false);assert.deepEqual(page.left,[]);await submit(page,'登录',typed);assert.deepEqual(page.left,[callback]);
+ // A sign-in that is refused goes nowhere.
+ page=await run({...asks,answers:{...answers,'/api/account/sign-in':[401,{error:{code:'account_sign_in_failed',message:'邮箱或密码不正确'}}]}});
+ await submit(page,'登录',typed);assert.equal(asked(page),false);assert.deepEqual(page.left,[]);assert.match(page.view.textContent,/邮箱或密码不正确/);
+ // Signed in, and then the Center does not let the client through just now: the reason, and the button instead of a second sign-in.
+ let tries=0;
+ page=await run({...asks,answers:{...answers,'/api/account/authorize':()=>++tries===1?[429,{error:{code:'account_rate_limited',message:'操作太频繁，请稍后再试'}}]:[201,{callback}]}});
+ await submit(page,'登录',typed);assert.deepEqual(page.left,[]);assert.match(page.view.textContent,/reader@example\.test.*操作太频繁/);assert.equal(page.button('登录'),null);
+ await page.button('用这个账号继续').listeners.click();await page.settle();assert.deepEqual(page.left,[callback]);assert.equal(urls(page).filter(url=>url==='sign-in').length,1);
+
+ // Signed in when the page opened, and nothing in the address changes that: neither what a platform's return leaves
+ // there nor what a stranger puts there. The page asks, and until it is answered no code is made.
+ const inside=[200,{csrf:'c1',signedIn:true,account:{email:'reader@example.test',identities:[{platform:'linuxdo',label:'neo'}]},registration:true,providers:['linuxdo']}];
+ for(const more of ['','&account_error=account_identity_taken','&signedIn=true&fresh=1&agreed=yes&auto=1','#signed-in']){
+  page=await run({...asks,search:request+more,answers:{...answers,'/api/account/session':inside}});
+  assert.equal(asked(page),false,more);assert.deepEqual(page.left,[],more);assert.ok(page.button('用这个账号继续'),more);assert.ok(page.button('取消'),more);
+ }
+ // On the account page itself a sign-in leads to the account, whatever the address says.
+ let sessions=0;
+ page=await run({...asks,path:'/account/',answers:{...answers,'/api/account/session':()=>++sessions===1?out():inside}});
+ await submit(page,'登录',typed);assert.equal(urls(page).some(url=>url.startsWith('authorize')),false);assert.deepEqual(page.left,[]);assert.ok(page.button('退出'));
 });
 
 test('the account page shows the state the site reports',async()=>{
@@ -173,12 +229,6 @@ test('the mock serves the pages under a policy of the site\'s own files',async t
  assert.equal((await fetch('http://127.0.0.1:'+bare.address().port+'/account/')).status,404);
 });
 
-// A form sent the way a click on its button sends it, with these values in its fields.
-const submit=async(page,text,values={})=>{
- page.context.FormData=class{[Symbol.iterator](){return Object.entries(values)[Symbol.iterator]();}};
- const form=page.view.find(node=>node.tag==='form'&&node.find(child=>child.tag==='button'&&child.textContent===text));
- await form.listeners.submit({preventDefault(){}});await page.settle();
-};
 const START='/api/account/oauth/linuxdo/start?return=';
 test('a site that offers a platform shows the way in as a plain link back to this page',async()=>{
  const out=more=>[200,{csrf:'c1',signedIn:false,registration:true,providers:['linuxdo','unheard-of'],...more}];
@@ -225,6 +275,58 @@ test('the version of the notice goes with a sign-in the box was ticked for, and 
   page=await run({...asks,...none});assert.equal(follow(page,'用 LINUX DO 登录',true).href,START+encodeURIComponent('/account/'));
   await submit(page,'登录',{...typed,agreed:'yes'});assert.deepEqual(last(page,'sign-in'),typed);
  }
+});
+
+test('the box says what the site adds, stands once and is not ticked beforehand',async()=>{
+ const out=[200,{csrf:'c1',signedIn:false,registration:true}],boxes=page=>{const found=[];(function walk(node){for(const child of node.children)if(typeof child!=='string'){if(child.tag==='input'&&child.attributes.type==='checkbox')found.push(child);walk(child);}})(page.view);return found;};
+ const agree=page=>page.view.find(node=>node.className==='agree')?.textContent;
+ for(const path of ['/account/','/account/authorize/']){
+  const asks={path,search:request,answers:{'/api/account/session':out,'/api/account/authorize/check':[201,{client:{id:'ime',name:'犀术输入法'},signedIn:false}]},notice:'/privacy/',noticeVersion:'2'};
+  let page=await run({...asks,agreement:'发给犀术 AI 的内容会交给阿里云处理',improve:'帮助改进犀术 AI'});
+  for(const next of [null,'还没有账号，去注册']){
+   if(next)await page.button(next).listeners.click();
+   assert.equal(agree(page),'我已阅读并同意《隐私说明》，发给犀术 AI 的内容会交给阿里云处理');assert.equal(page.link('《隐私说明》').attributes.href,'/privacy/');
+   const [box,...others]=boxes(page);assert.deepEqual(others,[]);assert.equal(box.attributes.required,'');assert.equal('checked' in box.attributes,false);assert.notEqual(box.checked,true);
+  }
+  // The switch is an account's, not a sign-in's.
+  assert.doesNotMatch(page.view.textContent,/帮助改进/);
+  page=await run(asks);assert.equal(agree(page),'我已阅读并同意《隐私说明》');
+  page=await run({...asks,notice:undefined,agreement:'发给犀术 AI 的内容会交给阿里云处理'});assert.deepEqual(boxes(page),[]);assert.doesNotMatch(page.view.textContent,/阿里云/);
+ }
+});
+
+test('an account turns improving the AI off and on, where the site has a name for it and the Center says which it is',async()=>{
+ const NAME='帮助改进犀术 AI',session=improve=>[200,{csrf:'c1',signedIn:true,account:{email:'reader@example.test',identities:[],membership:null,...(improve===undefined?{}:{improve})},registration:true}];
+ const box=page=>page.view.find(node=>node.tag==='input'&&node.attributes.role==='switch'),turn=async(page,on)=>{const at=box(page);at.checked=on;await at.listeners.change();await page.settle();return at.checked;};
+ const asks={path:'/account/',improve:NAME,notice:'/privacy/',noticeVersion:'2'},improve='/api/account/improve';
+ let page=await run({...asks,answers:{'/api/account/session':session(true),[improve]:body=>[201,{improve:body.agree}]}});
+ assert.match(page.view.textContent,/帮助改进犀术 AI关掉后，对话只为安全审核保留 30 天。/);assert.equal(box(page).checked,true);
+ assert.equal(await turn(page,false),false);assert.deepEqual(page.calls.at(-1),{url:improve,method:'POST',csrf:'c1',body:{agree:false,notice:'2'}});assert.equal(box(page).disabled,false);
+ assert.equal(await turn(page,true),true);assert.deepEqual(page.calls.at(-1).body,{agree:true,notice:'2'});
+ // Turned off before: it stands off. A page whose notice has no version sends none.
+ page=await run({...asks,noticeVersion:undefined,answers:{'/api/account/session':session(false),[improve]:[201,{improve:true}]}});
+ assert.equal(box(page).checked,false);assert.equal(await turn(page,true),true);assert.deepEqual(page.calls.at(-1).body,{agree:true});
+ // What the Center refuses did not happen: the switch goes back, with the reason. So it does when the sign-in ran out meanwhile.
+ page=await run({...asks,answers:{'/api/account/session':session(true),[improve]:[429,{error:{code:'account_rate_limited',message:'操作过于频繁，请稍后再试'}}]}});
+ assert.equal(await turn(page,false),true);assert.match(page.view.textContent,/操作过于频繁/);
+ let sessions=0;
+ page=await run({...asks,answers:{'/api/account/session':()=>++sessions===1?session(true):[200,{csrf:'c2',signedIn:false,registration:true}],[improve]:[403,{error:{code:'account_session_required',message:'请刷新页面后重试'}}]}});
+ assert.equal(await turn(page,false),true);assert.match(page.view.textContent,/登录已过期，请重新登录/);
+ // A site without a name for it, and a Center that does not say, have no switch.
+ page=await run({...asks,improve:undefined,answers:{'/api/account/session':session(true)}});assert.equal(box(page),null);assert.doesNotMatch(page.view.textContent,/安全审核/);
+ page=await run({...asks,answers:{'/api/account/session':session(undefined)}});assert.equal(box(page),null);assert.ok(page.button('退出'));
+ // Signing in on the page is answered with the address alone; the rest comes with the session, so the switch is there at once,
+ // and a platform the account is linked to already is not offered again.
+ const done=[201,{signedIn:true,account:{email:'reader@example.test'}}],typed={email:'reader@example.test',password:'correct horse'};
+ const out=[200,{csrf:'c1',signedIn:false,registration:true,providers:['linuxdo']}],inside=[200,{csrf:'c2',signedIn:true,account:{email:'reader@example.test',identities:[{platform:'linuxdo',label:'neo'}],improve:false},registration:true,providers:['linuxdo']}];
+ let opened=0;
+ page=await run({...asks,answers:{'/api/account/session':()=>++opened===1?out:inside,'/api/account/sign-in':done}});assert.equal(box(page),null);
+ await submit(page,'登录',{...typed,agreed:'yes'});assert.equal(box(page).checked,false);assert.match(page.view.textContent,/已绑定 LINUX DO：neo/);assert.equal(page.link('绑定 LINUX DO'),null);
+ // Should the session not be had just then, the page shows the account it knows and still works.
+ opened=0;
+ page=await run({...asks,answers:{'/api/account/session':()=>++opened===1?out:[503,{error:{code:'upstream_unavailable',message:'x'}}],'/api/account/sign-in':done,'/api/account/sign-out':[201,{signedIn:false,account:null}]}});
+ await submit(page,'登录',{...typed,agreed:'yes'});assert.match(page.view.textContent,/reader@example\.test/);
+ await page.button('退出').listeners.click();await page.settle();assert.equal(page.calls.at(-1).csrf,'c1');assert.ok(page.button('登录'));
 });
 
 test('a platform sign-in that did not work is explained once and leaves the address clean',async()=>{

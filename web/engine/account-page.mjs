@@ -19,11 +19,14 @@ export async function attachAccount({target,site,manifest,noticeVersion=''}){
  const read=name=>readFile(new URL('../account/'+name,import.meta.url),'utf8');
  const accent=/^#[0-9a-fA-F]{3,8}$/.test(site.accent||'')?site.accent:'';
  // The site's notice page (contracts/site-services.mjs). With one, nobody signs in or registers without agreeing to it,
- // and the page tells the Center which version they agreed to.
- const notice=site.services.account.notice||'';
+ // and the page tells the Center which version they agreed to. `agreement` and `improve` are the site's own words for
+ // that box and for the switch of a signed-in visitor.
+ const {notice='',agreement='',improve=''}=site.services.account;
+ const data=[['site-name',site.name],['accent',accent],['notice',notice],['notice-version',notice&&noticeVersion],['agreement',notice&&agreement],['improve',improve]]
+  .filter(([,value])=>value).map(([name,value])=>` data-${name}="${esc(value)}"`).join('');
  const page=(title,route)=>template
   .replace(/<title>[^<]*<\/title>/,()=>`<title>${esc(title+' · '+site.name)}</title><link rel="canonical" href="${esc(site.origin+route)}">`)
-  .replace('<body>',()=>`<body data-site-name="${esc(site.name)}"${accent?` data-accent="${accent}"`:''}${notice?` data-notice="${esc(notice)}"${noticeVersion?` data-notice-version="${esc(noticeVersion)}"`:''}`:''}>`);
+  .replace('<body>',()=>'<body'+data+'>');
  const template=await read('index.html');
  if(!template.includes('<body>')||!/<title>[^<]*<\/title>/.test(template))throw Error('Account template changed');
  await mkdir(join(target,'account/authorize'),{recursive:true});

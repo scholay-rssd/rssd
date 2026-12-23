@@ -25,7 +25,12 @@ const NOTICE=/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(document.body.dataset.notice||''
 // and only if its session says it takes one: a Center that does not know the field refuses the whole sign-in.
 const VERSION=/^[A-Za-z0-9._-]{1,64}$/.test(document.body.dataset.noticeVersion||'')?document.body.dataset.noticeVersion:'';
 const agreed=ticked=>NOTICE&&VERSION&&account.notice&&ticked?{notice:VERSION}:{};
-const agreement=()=>NOTICE&&el('label',{class:'agree'},el('input',{required:true,type:'checkbox',name:'agreed',value:'yes'}),el('span',{text:'我已阅读并同意'}),el('a',{href:NOTICE,target:'_blank',rel:'noopener',text:'《隐私说明》'}));
+// One box and never ticked beforehand. The site may add a few words of its own, such as who processes what is sent to its AI.
+const AGREEMENT=document.body.dataset.agreement||'';
+const agreement=()=>NOTICE&&el('label',{class:'agree'},el('input',{required:true,type:'checkbox',name:'agreed',value:'yes'}),
+ el('span',{text:'我已阅读并同意'},el('a',{href:NOTICE,target:'_blank',rel:'noopener',text:'《隐私说明》'}),AGREEMENT&&'，'+AGREEMENT));
+// What the site calls its switch for improving its AI; without it the page has none.
+const IMPROVE=document.body.dataset.improve||'';
 // A platform sign-in starts with a link, so the box is checked here: unticked, the link asks for it and goes nowhere.
 const platformLink=(id,text)=>el('a',{class:'button plain',href:startAddress(id),text,onclick:event=>{
  const box=NOTICE&&event.currentTarget.closest('.card')?.querySelector('input[name=agreed]');
@@ -57,7 +62,9 @@ async function open(){
  if(typeof data?.csrf!=='string'||!data.csrf)return 'off';
  const known=list=>(Array.isArray(list)?list:[]).filter(item=>typeof item?.label==='string'&&Object.hasOwn(PLATFORMS,item?.platform));
  csrf=data.csrf;account={signedIn:Boolean(data.signedIn),email:data.account?.email||null,registration:Boolean(data.registration),emailCodes:Boolean(data.emailCodes),notice:data.notice===true,
-  providers:(Array.isArray(data.providers)?data.providers:[]).filter(id=>Object.hasOwn(PLATFORMS,id)),identities:known(data.account?.identities)};return 'ready';
+  providers:(Array.isArray(data.providers)?data.providers:[]).filter(id=>Object.hasOwn(PLATFORMS,id)),identities:known(data.account?.identities),
+  // Whether its conversations may improve the site's AI. A Center that does not say so has no switch to turn.
+  improve:typeof data.account?.improve==='boolean'?data.account.improve:null};return 'ready';
 }
 const send=(route,body)=>fetch(BASE+route,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'application/json','x-rssd-csrf':csrf},body:JSON.stringify(body||{})});
 async function call(route,body){
@@ -78,7 +85,13 @@ async function call(route,body){
 // Sign-in, sign-out and password calls answer with the new sign-in state.
 async function post(route,body){
  const data=await call(route,body);
- account={...account,signedIn:Boolean(data.signedIn),email:data.account?.email||null,identities:data.signedIn?account.identities:[]};
+ account={...account,signedIn:Boolean(data.signedIn),email:data.account?.email||null,identities:data.signedIn?account.identities:[],improve:data.signedIn?account.improve:null};
+}
+// A sign-in is answered with little more than the address. What else the page shows of an account comes with the session;
+// should that not be had just now, the page shows what it knows.
+async function whole(){
+ const known={csrf,account};
+ if(await open()!=='ready'||!account.signedIn)({csrf,account}=known);
 }
 // The mailed-code field: the code and a button that mails one to the address in the same form. The Center
 // allows one mail a minute per address, so the button waits that long before it may be used again.
@@ -112,17 +125,17 @@ const EMAIL=['邮箱',{type:'email',name:'email',autocomplete:'email',maxlength:
 const newPassword=label=>[label,{type:'password',name:'password',autocomplete:'new-password',minlength:'8',maxlength:'200'}];
 
 // Signing in, registering and setting a password with a reset code share one box that redraws itself, so
-// it works the same on the account page and above a client's request.
-function signedOut(message,kind='notice'){
+// it works the same on the account page and below a client's request. `done` is what follows a sign-in made here.
+function signedOut(message,kind='notice',done=()=>whole().then(()=>render())){
  const box=el('div');
  const draw=(mode,message,kind='notice')=>{
   const link=(text,next)=>el('button',{type:'button',class:'link',text,onclick:()=>draw(next)});
   const chosen={
-   signIn:{title:'登录',action:'登录',fields:[EMAIL,['密码',{type:'password',name:'password',autocomplete:'current-password',maxlength:'200'}],agreement()],run:v=>post('sign-in',{email:v.email,password:v.password,...agreed(v.agreed)}).then(()=>render())},
+   signIn:{title:'登录',action:'登录',fields:[EMAIL,['密码',{type:'password',name:'password',autocomplete:'current-password',maxlength:'200'}],agreement()],run:v=>post('sign-in',{email:v.email,password:v.password,...agreed(v.agreed)}).then(done)},
    register:account.emailCodes
     ?{title:'注册',action:'注册并登录',hint:'先给邮箱寄一个六位验证码，填好后再设密码。',fields:[EMAIL,emailCode('register'),newPassword('密码（至少 8 个字符）'),agreement()],
-      run:v=>post('register',{email:v.email,code:v.code.trim(),password:v.password,...agreed(v.agreed)}).then(()=>render())}
-    :{title:'注册',action:'注册并登录',hint:'邮箱只用来登录，本站不会给它发信，也不验证它。请记好密码。',fields:[EMAIL,newPassword('密码（至少 8 个字符）'),agreement()],run:v=>post('register',{email:v.email,password:v.password,...agreed(v.agreed)}).then(()=>render())},
+      run:v=>post('register',{email:v.email,code:v.code.trim(),password:v.password,...agreed(v.agreed)}).then(done)}
+    :{title:'注册',action:'注册并登录',hint:'邮箱只用来登录，本站不会给它发信，也不验证它。请记好密码。',fields:[EMAIL,newPassword('密码（至少 8 个字符）'),agreement()],run:v=>post('register',{email:v.email,password:v.password,...agreed(v.agreed)}).then(done)},
    // With mailed codes, a forgotten password is reset by mail; the owner's reset code still works.
    mail:{title:'找回密码',action:'设新密码',hint:'给注册时的邮箱寄一个六位验证码，用它设新密码。',fields:[EMAIL,emailCode('reset'),newPassword('新密码（至少 8 个字符）')],
     run:v=>post('password/reset',{email:v.email,code:v.code.trim(),password:v.password}).then(()=>draw('signIn','新密码已设好，请用它登录。'))},
@@ -149,6 +162,20 @@ function signedIn(message){
   out.disabled=true;status.replaceChildren();
   try{await post('sign-out');render();}catch(error){status.replaceChildren(note(error.message,'error'));out.disabled=false;}
  }});
+ // Whether the site may keep this account's conversations to improve its AI: it may until the visitor turns it off, and
+ // turning it off deletes them. What a review for safety keeps is not among them, which the line below says.
+ const improving=IMPROVE&&account.improve!==null&&(()=>{
+  let on=account.improve;
+  const failed=el('div'),box=el('input',{type:'checkbox',role:'switch',onchange:async()=>{
+   box.disabled=true;failed.replaceChildren();
+   try{on=account.improve=(await call('improve',{agree:box.checked,...(VERSION?{notice:VERSION}:{})})).improve===true;}
+   catch(error){failed.replaceChildren(note(error.message,'error'));}
+   // What the Center said last, whatever was clicked.
+   box.checked=on;box.disabled=false;
+  }});
+  box.checked=on;
+  return card(el('label',{class:'agree switch'},box,el('span',{text:IMPROVE})),failed,note('关掉后，对话只为安全审核保留 30 天。'));
+ })();
  const change=el('div',{},el('button',{type:'button',class:'plain',text:'更改密码',onclick:()=>change.replaceChildren(form({action:'更改密码',
   fields:[['现在的密码',{type:'password',name:'current',autocomplete:'current-password',maxlength:'200'}],newPassword('新密码（至少 8 个字符）')],
   run:v=>post('password',v).then(()=>render('密码已更改，其他设备和应用里的登录已全部退出。'))}))}));
@@ -178,7 +205,7 @@ function signedIn(message){
   form({action:'永久注销账号',danger:true,fields:[['输入密码确认',{type:'password',name:'password',autocomplete:'current-password',maxlength:'200'}]],
    run:v=>post('delete',{password:v.password}).then(()=>show(signedOut('账号已注销。'))),
    extra:[el('button',{type:'button',class:'plain',text:'取消',onclick:()=>render()})]}))}));
- return [card(el('div',{class:'me'},el('span',{},el('b',{text:accountName()}),allowance),out),status),
+ return [card(el('div',{class:'me'},el('span',{},el('b',{text:accountName()}),allowance),out),status),improving,
   account.email?card(el('h2',{text:'密码'}),message&&note(message,'notice'),change):card(el('h2',{text:'邮箱和密码'}),message&&note(message,'notice'),credentials),
   linked,card(el('h2',{text:'注销账号'}),account.email?remove:removeNow)].filter(Boolean);
 }
@@ -190,26 +217,32 @@ function clientRequest(){
  return Object.values(request).every(value=>typeof value==='string'&&value)?request:null;
 }
 // The Center says which application is asking; one that is not listed for this site stops here and the
-// page never leaves for its address. Only then may the visitor agree or refuse.
+// page never leaves for its address. Only then may the visitor agree or refuse. Whoever signs in or registers right
+// here, under the application's name, agrees with that and goes back to it at once. Only the form's own answer says that
+// this happened: a visitor who was signed in already, or who comes back from a platform, is asked.
 async function authorize(request,failed){
  let client;
  try{client=(await call('authorize/check',request)).client;}
  catch(error){return card(note(['account_client_unknown','account_invalid_request'].includes(error.code)?'这个登录请求无效，请回到应用重新开始。':error.message,'error'));}
- const name='「'+client.name+'」';
- if(!account.signedIn)return [card(el('p',{class:'lead',text:name+'想用你在本站的账号登录。请先登录，再决定是否同意。'})),signedOut(failed,'error')];
- const leave=(address,text)=>{show(card(el('p',{class:'lead',role:'status',text})));location.assign(address);};
- const status=el('div');
- const agree=el('button',{type:'button',text:'同意并回到应用',onclick:async()=>{
-  agree.disabled=refuse.disabled=true;status.replaceChildren();
-  try{leave((await call('authorize',request)).callback,'已同意，正在回到应用。之后可以关闭这个页面。');}
-  catch(error){status.replaceChildren(note(error.message,'error'));agree.disabled=refuse.disabled=false;}
- }});
- const refuse=el('button',{type:'button',class:'plain',text:'取消',onclick:()=>{
-  const back=new URL(request.redirectUri);back.searchParams.set('error','access_denied');back.searchParams.set('state',request.state);
-  leave(back.toString(),'已取消，正在回到应用。之后可以关闭这个页面。');
- }});
- return card(el('h2',{text:name+'请求登录'}),el('p',{class:'lead'},'同意后，'+name+'可以用 ',el('b',{text:accountName()}),' 这个账号使用本站的服务。它看不到你的密码。'),
-  note('如果你没有在那个应用里点过登录，请选取消。'),status,el('div',{class:'actions'},agree,refuse));
+ const title=el('h2',{text:'「'+client.name+'」想用你的账号登录'});
+ // The link is for a browser that does not open the application by itself.
+ const leave=(address,text)=>{show(card(el('p',{class:'lead',role:'status',text}),el('p',{class:'links'},el('a',{href:address,text:'没有反应？点这里回到应用'}))));location.assign(address);};
+ const back=async()=>leave((await call('authorize',request)).callback,'已登录，正在回到应用。之后可以关闭这个页面。');
+ const ask=error=>{
+  const status=el('div',{},error&&note(error,'error'));
+  const go=el('button',{type:'button',text:'用这个账号继续',onclick:async()=>{
+   go.disabled=refuse.disabled=true;status.replaceChildren();
+   try{await back();}catch(error){status.replaceChildren(note(error.message,'error'));go.disabled=refuse.disabled=false;}
+  }});
+  const refuse=el('button',{type:'button',class:'plain',text:'取消',onclick:()=>{
+   const to=new URL(request.redirectUri);to.searchParams.set('error','access_denied');to.searchParams.set('state',request.state);
+   leave(to.toString(),'已取消，正在回到应用。之后可以关闭这个页面。');
+  }});
+  return card(title,el('p',{class:'lead'},'当前账号：',el('b',{text:accountName()})),note('如果你没有在那个应用里点过登录，请选取消。'),status,el('div',{class:'actions'},go,refuse));
+ };
+ if(account.signedIn)return ask(failed);
+ // Signed in here and then not let through: the question, with the reason, so that nobody has to sign in again.
+ return [card(title,note('登录后会回到那个应用，它看不到你的密码。如果不是你点的登录，请关闭这个页面。')),signedOut(failed,'error',()=>back().catch(error=>show(ask(error.message))))];
 }
 
 // What a platform sign-in that did not work left in the address. Read once and taken out of the address, so that
