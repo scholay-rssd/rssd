@@ -116,8 +116,8 @@ rssd 还能承载**功能站点**：站点上挂着可以用的应用，应用�
 ]
 ```
 
-- 每项服务只有 `enabled`，默认都是关。`account` 另有 `pool`，以及账号页上用到的三项：`notice`（隐私说明页的路径）、
-  `agreement`（登录时那个勾的后半句）、`improve`（改进开关的名字），见"引擎的账号页"。
+- 每项服务只有 `enabled`，默认都是关。`account` 另有 `pool`，以及账号页上用到的四项：`notice`（隐私说明页的路径）、
+  `agreement`（登录时那个勾的后半句）、`improve`（改进开关的名字）、`english`（账号页的英文），见"引擎的账号页"。
   额度、模型、令牌不写在这里，它们在 Center 里按站点设置：这个文件是公开的。
 - `storage` 开着时 `account` 必须开着。
 - `apps` 列出挂在本站的网页应用，应用本身不由引擎构建。客户端应用不列在这里。一个应用有两种挂法：
@@ -520,17 +520,29 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
   `services.account.agreement` 是它的后半句，例如内容交给谁处理；没设就没有后半句。
 - **改进开关。** `services.account.improve` 是它的名字，例如"帮助改进某某 AI"。设了它，登录后就多一栏，默认开着，
   下面写着"关掉后，对话只为安全审核保留 30 天"。所以只有打开了 `keepSignedIn` 和合规记录的站点才设。
-- 站点服务器上的 receiver 要先换成认得 `agreement` 和 `improve` 的版本，再改站点配置；反过来，站点构建会报错。
+- **英文。** 站点配置里有 `services.account.english` 时，浏览器的语言不是中文的，两页都显示英文；没有这一项的站点一直是中文。
+  页面自己的话都写在 `web/account/app.js` 里，中英文挨着。`english` 里只填这个站点自己的话，没有就写 `{}`：
+
+  ```json
+  "english": {"agreement": "what I send to Example AI will be passed to Example Cloud for processing",
+    "improve": "Help improve Example AI", "clients": {"example-app": "Example"}}
+  ```
+
+  - `agreement` 接在 "I have read and agree to the Privacy Notice, and" 后面，句末不加句号；它和 `improve` 都要中英文一起设。
+  - `clients` 是客户端的英文名，按 Center 里登记的客户端标识填。Center 里每个客户端只有一个名字，不填就显示那个名字。
+  - 站名取自 `sites/language/<站点>.json`，和站点的英文页同一个；"Home" 在有英文首页的站点指向 `/en/`。
+  - Center 拒绝时说的是中文，英文页按错误代码换成自己的话。Center 新加一种错误，要在 `REFUSALS` 里补一句，没补的显示笼统的一句。
+  - 验证码邮件由 Center 寄，只有中文。《隐私说明》只有一页，英文写在同一页里。
+- 站点服务器上的 receiver 要先换成认得 `agreement`、`improve` 和 `english` 的版本，再改站点配置；反过来，站点构建会报错。
 - **站点服务器要先放行这四个文件**，再在站点配置里打开通行证：发布后的线上校验会逐个读取发布清单里的文件，
   读不到就判发布失败。同一个片段里还要有 `/api/account/*` 的转发。`scripts/configure-site-router.py`
   现在不会生成这些，和 AI 的转发一样是手工片段。
 - 站点开着邮箱验证码（`session` 应答 `emailCodes: true`）时，注册要先寄验证码再填；"忘记密码"改成用邮箱验证码设新密码，
   站长给的重置码仍可从那里进入。没开时和以前一样：注册不验证邮箱，忘记密码只能用重置码。
   发送按钮寄出后等 60 秒才能再用（Center 对同一邮箱一分钟只寄一次）。
-- 只有简体中文。站点的英文版没有对应的账号页。
 
 本地可以直接看这两页：假服务加 `--account-pages`，就在 `/account/` 和 `/account/authorize/` 提供它们（再加 `--email-codes` 看验证码的流程，
-用 `--notice`、`--agreement`、`--improve` 填站点配置里的那三项），配上 `--client` 可以在浏览器里把客户端登录从头走到尾。
+用 `--notice`、`--agreement`、`--improve`、`--english` 填站点配置里的那四项），配上 `--client` 可以在浏览器里把客户端登录从头走到尾。
 
 还没做：输入法自己的联网部分（在它的仓库里）、命理 iOS 应用的接入。
 iOS 应用的页面不是从站点域名加载的，浏览器会按跨域处理它对 `/api/` 的请求；它要么走原生的网络请求，

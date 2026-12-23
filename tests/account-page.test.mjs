@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {attachAccount,ACCOUNT_FILES} from '../web/engine/account-page.mjs';
+import {loadLanguagePack} from '../web/engine/language-pack.mjs';
+import {buildSiteRelease} from '../web/engine/render-site.mjs';
 import {addSiteAnalytics} from '../web/engine/site-services.mjs';
-import {buildAccountPages,createMockServer} from '../scripts/rssd-site-services-mock.mjs';
+import {buildAccountPages,createMockServer,ERRORS} from '../scripts/rssd-site-services-mock.mjs';
 import {digest} from '../admin/model.mjs';
 import {profiles} from '../scripts/site-config.mjs';
 
@@ -55,6 +57,44 @@ test('a site with the account service gets its account pages, and only such a si
  assert.doesNotMatch(await readFile(join(target,'account/app.js'),'utf8'),/innerHTML|insertAdjacentHTML|document\.write|eval\(/);
 });
 
+// What a page's body says of the site in English, as the page's script reads it.
+const inEnglish=html=>JSON.parse(html.match(/ data-english="([^"]*)"/)[1].replace(/&(quot|amp|lt|gt|#39);/g,(all,name)=>({quot:'"',amp:'&',lt:'<',gt:'>','#39':"'"}[name])));
+test('a site that has the pages in English too says in them what it is called and its own words in English; other pages stay as they are',async t=>{
+ const target=await mkdtemp(join(tmpdir(),'account-english-'));t.after(()=>rm(target,{recursive:true,force:true}));
+ const build=async(account,{hashes={},...more}={})=>{
+  await attachAccount({target,site:{...site,services:{account:{...site.services.account,...account}}},manifest:{hashes},...more});
+  return Promise.all(['account/index.html','account/authorize/index.html'].map(file=>readFile(join(target,file),'utf8')));
+ };
+ const words={notice:'/privacy/',agreement:'发给 "A" 的内容会交给 <B> 处理',improve:'帮助改进 "A"'},english={agreement:'what I send to "A" will be passed to <B>',improve:'Help improve A & co',clients:{app:"A's app"}};
+ for(const html of await build({...words,english},{noticeVersion:'2',englishName:'A & "B"'})){
+  assert.deepEqual(inEnglish(html),{site:'A & "B"',home:'/',...english});
+  // The page itself is the Chinese one, with the Chinese words beside the English. The policy allows nothing inline.
+  assert.match(html,/<html lang="zh-CN">/);assert.match(html,/ data-agreement="发给 &quot;A&quot; 的内容会交给 &lt;B&gt; 处理" data-improve="帮助改进 &quot;A&quot;" data-english="/);
+  assert.doesNotMatch(html,/<style|style="|<script(?![^>]*\bsrc="\/account\/app\.js")/);
+ }
+ // A site with nothing to say, and with no name in English: the name it has. Where it has an English home page, that is its home.
+ for(const html of await build({english:{}}))assert.deepEqual(inEnglish(html),{site:site.name,home:'/'});
+ for(const html of await build({english:{}},{hashes:{'en/index.html':'x'}}))assert.equal(inEnglish(html).home,'/en/');
+ // Without `english` there is not a word of it. What says that the page needs JavaScript is no script's to translate: with
+ // `english` it is there in both languages.
+ const [before,after]=[await build(words),await build({...words,english})],note='<p class="error" lang="en">Signing in on this page needs JavaScript.</p></noscript>';
+ for(const [index,html] of before.entries()){
+  assert.doesNotMatch(html,/english|lang="en"/);assert.match(html,/<noscript><p class="error">[^<]*<\/p><\/noscript>/);
+  assert.ok(after[index].includes(note));assert.equal(after[index].replace(/ data-english="[^"]*"/,'').replace(note,'</noscript>'),html);
+ }
+});
+
+test('a built site gives its account pages the English name and home page it has elsewhere',async t=>{
+ const target=await mkdtemp(join(tmpdir(),'account-built-'));t.after(()=>rm(target,{recursive:true,force:true}));
+ const profile=profiles.find(item=>item.id==='xsime'),name=(await loadLanguagePack(resolve('.'),'xsime')).locales.en.name;assert.notEqual(name,profile.name);
+ const snapshot={news:[],data:{year:[],history:[]},openSource:{items:[]},permalinks:{}},services={...profile.services,account:{enabled:true,pool:'demo',english:{}}};
+ for(const [languages,home] of [[undefined,'/'],[['zh-CN','en'],'/en/']]){
+  const folder=join(target,home==='/'?'zh':'en');
+  await buildSiteRelease({job:{id:'account-built',snapshot,snapshot_hash:'fixture'},target:folder,source:resolve('.'),site:{...profile,languages,services}});
+  for(const file of ['account/index.html','account/authorize/index.html'])assert.deepEqual(inEnglish(await readFile(join(folder,file),'utf8')),{site:name,home});
+ }
+});
+
 test('account pages carry no analytics',()=>{
  const real=profiles[0],html='<html><head></head><body></body></html>';
  assert.match(addSiteAnalytics(html,{site:real,route:'/news/'}),/data-site-analytics/);
@@ -62,7 +102,7 @@ test('account pages carry no analytics',()=>{
 });
 
 // Enough of a document for the page's script: elements that keep their children, text and listeners.
-function fakePage({path,search='',answers,...words}){
+function fakePage({path,search='',answers,language,...words}){
  class Node{
   constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.listeners={};this.className='';this.dataset={};this.disabled=false;this.own='';}
   set textContent(value){this.children=[];this.own=String(value);}
@@ -75,10 +115,10 @@ function fakePage({path,search='',answers,...words}){
   reportValidity(){return this.valid!==false;}
   find(test){for(const child of this.children){if(typeof child==='string')continue;if(test(child))return child;const found=child.find(test);if(found)return found;}return null;}
  }
- const ids={view:new Node('div'),site:new Node('p'),title:new Node('h1'),lead:new Node('p')},body=new Node('body'),calls=[],left=[],replaced=[];
- // notice, noticeVersion, agreement, improve: what the page's body says of the site (web/engine/account-page.mjs).
+ const ids={home:new Node('a'),view:new Node('div'),site:new Node('p'),title:new Node('h1'),lead:new Node('p')},body=new Node('body'),calls=[],left=[],replaced=[],ticks=[];
+ // notice, noticeVersion, agreement, improve, english: what the page's body says of the site (web/engine/account-page.mjs).
  for(const [name,value] of Object.entries({siteName:'Demo',...words}))if(value)body.dataset[name]=value;
- const document={querySelector:selector=>ids[selector.slice(1)],createElement:tag=>new Node(tag),body,documentElement:{style:{setProperty(){}}}};
+ const document={querySelector:selector=>ids[selector.slice(1)],createElement:tag=>new Node(tag),body,title:'账号 · Demo',documentElement:{lang:'zh-CN',style:{setProperty(){}}}};
  const location={pathname:path,search,assign:address=>left.push(address)};
  const fetch=async(url,options={})=>{
   const body=options.body?JSON.parse(options.body):undefined;calls.push({url,method:options.method||'GET',csrf:options.headers?.['x-rssd-csrf'],body});
@@ -89,7 +129,8 @@ function fakePage({path,search='',answers,...words}){
  const link=text=>ids.view.find(node=>node.tag==='a'&&node.textContent===text);
  const history={replaceState:(state,title,address)=>replaced.push(address)};
  const settle=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
- return {context:{document,location,fetch,history,URL,URLSearchParams,FormData:class{},Response,console},view:ids.view,title:ids.title,calls,left,replaced,button,link,settle};
+ const context={document,location,fetch,history,URL,URLSearchParams,FormData:class{},Response,console,setInterval:run=>ticks.push(run),clearInterval(){ticks.length=0;},...(language===undefined?{}:{navigator:{language}})};
+ return {context,document,...ids,calls,left,replaced,ticks,button,link,settle};
 }
 const script=await readFile(new URL('../web/account/app.js',import.meta.url),'utf8');
 const request='?client_id=ime&redirect_uri=xsime%3A%2F%2Fsign-in&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=state-0123456789';
@@ -259,6 +300,9 @@ test('the mock serves the pages under a policy of the site\'s own files',async t
   assert.match(response.headers.get('content-security-policy'),/default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'/);await response.arrayBuffer();
  }
  assert.equal((await fetch(base+'/account/other')).status,404);
+ // With what the site's configuration has for its English pages, those too.
+ const own={improve:'Help improve Mock AI'},both=await buildAccountPages({improve:'帮助改进假 AI',english:own});t.after(()=>rm(both,{recursive:true,force:true}));
+ assert.deepEqual(inEnglish(await readFile(join(both,'account/index.html'),'utf8')),{site:'Mock site',home:'/',...own});
  const bare=createMockServer();await new Promise(resolve=>bare.listen(0,'127.0.0.1',resolve));t.after(()=>bare.close());
  assert.equal((await fetch('http://127.0.0.1:'+bare.address().port+'/account/')).status,404);
 });
@@ -414,4 +458,92 @@ test('an account links a platform, and one that came in through a platform sets 
  // With mailed codes, the address it adds is proved first.
  page=await run({path:'/account/',answers:{'/api/account/session':[200,{...bare[1],emailCodes:true}]}});
  await page.button('设置邮箱和密码').listeners.click();assert.ok(page.button('发送验证码'));
+});
+
+const CHINESE=/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+test('every text of the page is written in both languages',()=>{
+ const code=script.replace(/^ *\/\/.*$/gm,''),both=/\bt\((['`])((?:(?!\1).)*)\1,(['`])((?:(?!\3).)*)\3\)/g,texts=[...code.matchAll(both)];
+ assert.ok(texts.length>80);
+ for(const [text,,chinese,,english] of texts){assert.match(chinese,CHINESE,text);assert.doesNotMatch(english,CHINESE,text);assert.deepEqual(chinese.match(/\$\{[^}]*\}/g)?.sort(),english.match(/\$\{[^}]*\}/g)?.sort(),text);}
+ // And none is written anywhere else.
+ assert.doesNotMatch(code.replace(both,''),CHINESE);
+});
+
+const words={notice:'/privacy/',noticeVersion:'2',agreement:'发给演示 AI 的内容会交给示例云处理',improve:'帮助改进演示 AI'};
+const english=JSON.stringify({site:'Demo in English',home:'/en/',agreement:'what I send to Demo AI will be passed to Example Cloud for processing',improve:'Help improve Demo AI',clients:{ime:'XSIME'}});
+const out=more=>[200,{csrf:'c1',signedIn:false,account:null,registration:true,...more}],inside=(account,more)=>[200,{csrf:'c1',signedIn:true,account:{email:'reader@example.test',identities:[],...account},registration:true,...more}];
+test('the page is in English for a browser whose language is not Chinese, on a site that has it in English',async()=>{
+ const asks={path:'/account/',answers:{'/api/account/session':out()},...words};
+ for(const language of ['en-US','en','ja-JP','fr','za','zu-ZA']){
+  const page=await run({...asks,english,language});assert.ok(page.button('Sign in'),language);assert.doesNotMatch(onPage(page),CHINESE);
+  assert.equal(page.document.documentElement.lang,'en');assert.equal(page.document.title,'Account · Demo in English');assert.equal(page.title.textContent,'Account');assert.equal(page.site.textContent,'Demo in English / Account');
+  assert.equal(page.home.textContent,'← Home');assert.equal(page.home.attributes.href,'/en/');
+  assert.equal(page.view.find(node=>node.className==='agree').textContent,'I have read and agree to the Privacy Notice, and what I send to Demo AI will be passed to Example Cloud for processing.');
+  assert.equal(page.link('Privacy Notice').attributes.href,'/privacy/');
+ }
+ // In Chinese, for a browser that does not say what its language is, and everywhere on a site without the English: nothing is touched.
+ for(const [language,own] of [...['zh','zh-CN','zh-Hant-HK','ZH-TW','zh_CN','yue-Hant-HK','',undefined].map(language=>[language,english]),['en-US',undefined]]){
+  const page=await run({...asks,english:own,language});assert.ok(page.button('登录'),language);assert.equal(page.view.find(node=>node.className==='agree').textContent,'我已阅读并同意《隐私说明》，发给演示 AI 的内容会交给示例云处理');
+  assert.equal(page.document.documentElement.lang,'zh-CN');assert.equal(page.document.title,'账号 · Demo');assert.equal(page.site.textContent,'Demo / 账号');assert.equal(page.title.textContent,'');assert.equal(page.home.textContent,'');assert.deepEqual(page.home.attributes,{});
+ }
+ // A site with nothing to add to the sentence, and one without a notice.
+ const bare=JSON.stringify({site:'Demo',home:'/'}),agree=page=>page.view.find(node=>node.className==='agree');
+ assert.equal(agree(await run({...asks,agreement:undefined,improve:undefined,english:bare,language:'en'})).textContent,'I have read and agree to the Privacy Notice.');
+ assert.equal(agree(await run({path:'/account/',answers:asks.answers,english:bare,language:'en'})),null);
+ // Before the Center has answered, too.
+ const waiting=fakePage({...asks,english,language:'en'});vm.runInNewContext(script,waiting.context);assert.equal(waiting.view.textContent,'Checking your sign-in…');await waiting.settle();
+});
+
+test('an application signs in through the English page, under the name the site has for it',async()=>{
+ const callback='xsime://sign-in?code=rssd_code_x&state=state-0123456789',done=[201,{signedIn:true,account:{email:'reader@example.test'}}],typed={email:'reader@example.test',password:'correct horse',agreed:'yes'};
+ const named=id=>[201,{client:{id,name:'犀术输入法'},signedIn:false}],answers={'/api/account/session':out({notice:true}),'/api/account/authorize/check':named('ime'),'/api/account/authorize':[201,{callback}],'/api/account/sign-in':done,'/api/account/register':done};
+ const asks={path:'/account/authorize/',search:request,answers,...words,english,language:'en-US'};
+ let page=await run(asks);assert.equal(page.document.title,'App sign-in · Demo in English');assert.equal(page.title.textContent,'App sign-in');
+ assert.match(page.view.textContent,/^“XSIME” wants to sign in with your accountSigning in takes you back to that app\./);assert.doesNotMatch(onPage(page),CHINESE);
+ await submit(page,'Sign in',typed);assert.deepEqual(page.left,[callback]);assert.match(page.view.textContent,/^Signed in\. Taking you back to the app\./);
+ // The version of the notice goes with it as it does in Chinese.
+ assert.deepEqual(page.calls.find(call=>call.url==='/api/account/sign-in').body,{email:typed.email,password:typed.password,notice:'2'});
+ page=await run(asks);await page.button('No account yet? Register').listeners.click();await submit(page,'Register and sign in',typed);assert.deepEqual(page.left,[callback]);
+ // Signed in already: asked, and the answer may be no.
+ const asked={...asks,answers:{...answers,'/api/account/session':inside()}};
+ page=await run(asked);assert.match(page.view.textContent,/Current account: reader@example\.test/);assert.doesNotMatch(onPage(page),CHINESE);
+ await page.button('Continue with this account').listeners.click();await page.settle();await page.button('Nothing happening? Go back to the app').listeners.click();assert.deepEqual(page.left,[callback,callback]);
+ page=await run(asked);await page.button('Cancel').listeners.click();assert.deepEqual(page.left,['xsime://sign-in?error=access_denied&state=state-0123456789']);assert.match(page.view.textContent,/^Canceled\./);
+ // An application the site has no English name for has the one the Center gives, whatever its id is.
+ for(const id of ['other','constructor']){page=await run({...asks,answers:{...answers,'/api/account/authorize/check':named(id)}});assert.match(page.view.textContent,/^“犀术输入法” wants to sign in/);}
+ page=await run({...asks,english:JSON.stringify({site:'Demo',home:'/'})});assert.match(page.view.textContent,/^“犀术输入法” wants to sign in/);
+});
+
+test('in English a refusal of the Center is said by its code, never in its own words',async()=>{
+ const shown=async(code,message)=>{const page=await run({path:'/account/',answers:{'/api/account/session':out(),'/api/account/sign-in':[400,{error:{code,message}}]},english,language:'en'});await submit(page,'Sign in',{email:'a@b.test'});return page.view.find(node=>node.className==='error').textContent;};
+ const unknown=await shown('something_new','一句新的话');assert.equal(unknown,'That did not work. Please try again later.');assert.equal(await shown('constructor','x'),unknown);
+ // Every refusal the Center has for a page, but for those only an application gets with its token. What comes back from a
+ // platform comes in the address.
+ const codes=Object.keys(ERRORS).filter(code=>/^account_|^service_/.test(code)&&!['account_token_invalid','account_grant_invalid'].includes(code));assert.ok(codes.length>20);
+ for(const code of codes){
+  if(!code.startsWith('account_identity_')){const text=await shown(code,ERRORS[code][1]);assert.doesNotMatch(text,CHINESE,code);assert.notEqual(text,unknown,code);continue;}
+  const page=await run({path:'/account/',search:'?account_error='+code,answers:{'/api/account/session':out()},english,language:'en'}),text=page.view.find(node=>node.className==='error').textContent;
+  assert.doesNotMatch(text,CHINESE,code);assert.equal(text==='Sign-in did not finish. Please try again.',code==='account_identity_failed',code);
+ }
+ // In Chinese it is the Center's own word, as before.
+ const page=await run({path:'/account/',answers:{'/api/account/session':out(),'/api/account/sign-in':[400,{error:{code:'account_sign_in_failed',message:'服务端说的话'}}]},english,language:'zh-CN'});
+ await submit(page,'登录',{});assert.equal(page.view.find(node=>node.className==='error').textContent,'服务端说的话');
+});
+
+test('a signed-in visitor has the whole account page in English, and so has one who waits for a mailed code',async()=>{
+ const session=inside({improve:true,identities:[{platform:'linuxdo',label:'neo'}]},{providers:['linuxdo']}),deleted=[201,{deleted:true,signedIn:false,account:null}];
+ const asks={path:'/account/',...words,english,language:'en-US'};
+ let page=await run({...asks,answers:{'/api/account/session':session,'/api/ai/session':[200,{signedIn:true,limit:300,remaining:298}],'/api/account/delete':deleted}});
+ assert.match(page.view.textContent,/AI today: 298 of 300 requests left/);assert.match(page.view.textContent,/Linked to LINUX DO: neo/);assert.doesNotMatch(onPage(page),CHINESE);
+ // The switch under the site's English name, with the line the applications have beside theirs.
+ const box=page.view.find(node=>node.attributes.role==='switch');assert.equal(box.checked,true);
+ assert.match(page.view.textContent,/Help improve Demo AIWhen off, conversations are kept for 30 days for safety review only\./);
+ await page.button('Delete account').listeners.click();assert.match(page.view.textContent,/for good\. No site or app that shares it can sign in with it any more, .* You can register the same email again later/);
+ await submit(page,'Delete for good',{password:'x'});assert.match(page.view.textContent,/Your account has been deleted\./);assert.doesNotMatch(onPage(page),CHINESE);
+ // The button that mails a code counts its minute down in English.
+ page=await run({...asks,answers:{'/api/account/session':out({emailCodes:true}),'/api/account/email-code':[201,{sent:true}]}});await page.button('No account yet? Register').listeners.click();
+ const send=page.button('Send code');send.closest=()=>({elements:{email:{value:'reader@example.test',reportValidity:()=>true}}});await send.listeners.click();
+ assert.match(page.view.textContent,/Code sent\. It is valid for 15 minutes\./);assert.equal(send.textContent,'Resend in 60 s');assert.equal(send.disabled,true);
+ page.ticks[0]();assert.equal(send.textContent,'Resend in 59 s');for(let left=59;left>0;left-=1)page.ticks[0]();
+ assert.equal(send.textContent,'Resend');assert.equal(send.disabled,false);assert.doesNotMatch(onPage(page),CHINESE);
 });

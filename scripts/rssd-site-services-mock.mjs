@@ -7,7 +7,7 @@
 //        [--client ime=xsime://sign-in]
 //        [--daily 3] [--daily-signed-in 30] [--per-minute 10] [--delay 40] [--models fast,deep] [--own-key]
 //        [--no-registration] [--email-codes] [--account-pages] [--notice /privacy/] [--agreement TEXT] [--improve TEXT]
-//        [--identities linuxdo] [--no-identity-create]
+//        [--english JSON] [--identities linuxdo] [--no-identity-create]
 //        [--platform linuxdo[=http://127.0.0.1:5187]] [--daily-platform 100] [--platform-sandbox]
 //
 // Point the application's dev server at it (proxy /api to this port), or give --origin so a page
@@ -22,6 +22,8 @@
 // site's notice page, as `services.account.notice` does: the pages then ask for agreement before a sign-in, and
 // send its version, 1 here. The mock checks the form of a version and keeps none. --agreement and --improve are the
 // site's own words of the same names: what else the box says, and the name of the switch for improving the site's AI.
+// --english has the pages in English too, for a browser whose language is not Chinese, with the value of the same name:
+// {} or {"agreement": …, "improve": …, "clients": {"ime": "XSIME"}}. What the mock itself answers stays Chinese, as at the Center.
 // --identities linuxdo adds sign-in with an outside platform ("用 LINUX DO 登录", docs/app-platform-callers.md):
 // GET /api/account/oauth/linuxdo/start and …/callback, both redirects, and POST /api/account/credentials.
 // The mock is the platform too: its consent page is /mock/oauth/linuxdo/authorize, where you type who you are there.
@@ -41,10 +43,10 @@ import {pathToFileURL} from 'node:url';
 const PAGES={'/account/':['account/index.html','text/html; charset=utf-8'],'/account/authorize/':['account/authorize/index.html','text/html; charset=utf-8'],
  '/account/style.css':['account/style.css','text/css; charset=utf-8'],'/account/app.js':['account/app.js','text/javascript; charset=utf-8']};
 // Builds those pages into a temporary folder and returns it, for the `pages` option.
-export async function buildAccountPages({name='Mock site',origin='http://127.0.0.1',accent,notice,agreement,improve,noticeVersion='1'}={}){
+export async function buildAccountPages({name='Mock site',origin='http://127.0.0.1',accent,notice,agreement,improve,english,noticeVersion='1'}={}){
  const {attachAccount}=await import('../web/engine/account-page.mjs');
  const target=await mkdtemp(join(tmpdir(),'rssd-account-pages-'));
- await attachAccount({target,site:{name,origin,accent,services:{account:{enabled:true,pool:'mock',notice,agreement,improve}}},manifest:{hashes:{}},noticeVersion});
+ await attachAccount({target,site:{name,origin,accent,services:{account:{enabled:true,pool:'mock',notice,agreement,improve,english}}},manifest:{hashes:{}},noticeVersion});
  return target;
 }
 // The application ID the mock's forum knows; a real one is assigned by the platform.
@@ -510,6 +512,7 @@ function options(argv){
   else if(name==='--no-identity-create')result.identityCreate=false;
   else if(name==='--account-pages')result.accountPages=true;
   else if(['--notice','--agreement','--improve'].includes(name))result[name.slice(2)]=value();
+  else if(name==='--english')result.english=JSON.parse(value());
   else if(name==='--client'){
    // --client id=redirect-uri[,redirect-uri]  (repeatable)
    const [id,uris]=value().split(/=(.*)/s);if(!/^[a-z][a-z0-9-]{1,48}$/.test(id||'')||!uris)throw Error('--client needs id=redirect-uri');
@@ -539,8 +542,8 @@ function options(argv){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  let parsed;try{parsed=options(process.argv.slice(2));}catch(error){console.error(error.message);process.exit(2);}
- const {port=8791,accountPages,notice,agreement,improve,...rest}=parsed;
- if(accountPages)rest.pages=await buildAccountPages({origin:'http://127.0.0.1:'+port,notice,agreement,improve});
+ const {port=8791,accountPages,notice,agreement,improve,english,...rest}=parsed;
+ if(accountPages)rest.pages=await buildAccountPages({origin:'http://127.0.0.1:'+port,notice,agreement,improve,english});
  // Loopback only: this is a development aid, not a service.
  createMockServer(rest).listen(port,'127.0.0.1',()=>console.log(`Site services mock: http://127.0.0.1:${port}/api/ai/* and /api/account/*`+(rest.pages?`, pages at /account/`:'')+(rest.platform?`, ${rest.platform.id} users at /api/ai/platform/${rest.platform.id}/chat`:'')));
 }
