@@ -53,9 +53,9 @@ async function failure(response){
  const error=Error(typeof data?.error?.message==='string'?data.error.message:'暂时无法完成，请稍后再试');
  error.code=typeof data?.error?.code==='string'?data.error.code:response.status===404?'not_found':'account_error';return error;
 }
-// off: the site has no account service; error: it could not be reached just now.
+// off: the site has no account service; error: it could not be reached just now. Either leaves what the page knows as it was.
 async function open(){
- csrf=null;account=null;let response;
+ let response;
  try{response=await fetch(BASE+'session',{credentials:'same-origin',headers:{accept:'application/json'}});}catch{return 'error';}
  if(!response.ok){const error=await failure(response);return response.status===404||error.code==='service_unavailable'?'off':'error';}
  const data=await response.json().catch(()=>null);
@@ -87,12 +87,9 @@ async function post(route,body){
  const data=await call(route,body);
  account={...account,signedIn:Boolean(data.signedIn),email:data.account?.email||null,identities:data.signedIn?account.identities:[],improve:data.signedIn?account.improve:null};
 }
-// A sign-in is answered with little more than the address. What else the page shows of an account comes with the session;
-// should that not be had just now, the page shows what it knows.
-async function whole(){
- const known={csrf,account};
- if(await open()!=='ready'||!account.signedIn)({csrf,account}=known);
-}
+// What follows a sign-in on the account page. It is answered with little more than the address, and what else the page shows
+// comes with the session. Should that not be had just now, the page shows what it knows.
+async function home(){await open();return render(undefined,account.signedIn?undefined:SIGN_IN_ERRORS.account_identity_failed);}
 // The mailed-code field: the code and a button that mails one to the address in the same form. The Center
 // allows one mail a minute per address, so the button waits that long before it may be used again.
 function emailCode(purpose){
@@ -114,7 +111,8 @@ function emailCode(purpose){
 function form({fields,action,run,extra,danger}){
  const status=el('div'),button=el('button',{type:'submit',text:action,...(danger?{class:'danger'}:{})});
  const node=el('form',{onsubmit:async event=>{
-  event.preventDefault();if(button.disabled)return;
+  // A browser checks the fields before it sends a form by itself. One that a script sends is checked here.
+  event.preventDefault();if(button.disabled||!node.reportValidity())return;
   button.disabled=true;button.textContent='请稍候…';status.replaceChildren();
   try{await run(Object.fromEntries(new FormData(node)));}
   catch(error){status.replaceChildren(note(error.message,'error'));button.disabled=false;button.textContent=action;}
@@ -126,7 +124,7 @@ const newPassword=label=>[label,{type:'password',name:'password',autocomplete:'n
 
 // Signing in, registering and setting a password with a reset code share one box that redraws itself, so
 // it works the same on the account page and below a client's request. `done` is what follows a sign-in made here.
-function signedOut(message,kind='notice',done=()=>whole().then(()=>render())){
+function signedOut(message,kind='notice',done=home){
  const box=el('div');
  const draw=(mode,message,kind='notice')=>{
   const link=(text,next)=>el('button',{type:'button',class:'link',text,onclick:()=>draw(next)});
@@ -168,7 +166,8 @@ function signedIn(message){
   let on=account.improve;
   const failed=el('div'),box=el('input',{type:'checkbox',role:'switch',onchange:async()=>{
    box.disabled=true;failed.replaceChildren();
-   try{on=account.improve=(await call('improve',{agree:box.checked,...(VERSION?{notice:VERSION}:{})})).improve===true;}
+   // Read first and kept then: the call may have taken a new session, and with it a new `account`.
+   try{const {improve}=await call('improve',{agree:box.checked,...(VERSION?{notice:VERSION}:{})});on=account.improve=improve===true;}
    catch(error){failed.replaceChildren(note(error.message,'error'));}
    // What the Center said last, whatever was clicked.
    box.checked=on;box.disabled=false;
@@ -218,21 +217,26 @@ function clientRequest(){
 }
 // The Center says which application is asking; one that is not listed for this site stops here and the
 // page never leaves for its address. Only then may the visitor agree or refuse. Whoever signs in or registers right
-// here, under the application's name, agrees with that and goes back to it at once. Only the form's own answer says that
-// this happened: a visitor who was signed in already, or who comes back from a platform, is asked.
+// here, under the application's name and with the box ticked, agrees with that and goes back to it at once. Only the form's
+// own answer says that this happened: a visitor who was signed in already, or who comes back from a platform, is asked. So
+// is everybody where the site has no box: a password manager can send such a form with nobody there.
 async function authorize(request,failed){
  let client;
  try{client=(await call('authorize/check',request)).client;}
  catch(error){return card(note(['account_client_unknown','account_invalid_request'].includes(error.code)?'这个登录请求无效，请回到应用重新开始。':error.message,'error'));}
  const title=el('h2',{text:'「'+client.name+'」想用你的账号登录'});
- // The link is for a browser that does not open the application by itself.
- const leave=(address,text)=>{show(card(el('p',{class:'lead',role:'status',text}),el('p',{class:'links'},el('a',{href:address,text:'没有反应？点这里回到应用'}))));location.assign(address);};
+ // The button is for a browser that does not open the application by itself. It is no link, since the address holds the
+ // code: somebody could be talked into copying a link and sending it to whoever began this sign-in.
+ const leave=(address,text)=>{show(card(el('p',{class:'lead',role:'status',text}),el('p',{class:'links'},el('button',{type:'button',class:'link',text:'没有反应？点这里回到应用',onclick:()=>location.assign(address)}))));location.assign(address);};
  const back=async()=>leave((await call('authorize',request)).callback,'已登录，正在回到应用。之后可以关闭这个页面。');
+ // Where the client was not let through: the question, with the reason, so that nobody has to sign in again. If the sign-in
+ // itself is gone, the page starts over with that reason.
+ const lost=error=>['account_session_required','account_sign_in_required','account_required'].includes(error.code);
  const ask=error=>{
   const status=el('div',{},error&&note(error,'error'));
   const go=el('button',{type:'button',text:'用这个账号继续',onclick:async()=>{
    go.disabled=refuse.disabled=true;status.replaceChildren();
-   try{await back();}catch(error){status.replaceChildren(note(error.message,'error'));go.disabled=refuse.disabled=false;}
+   try{await back();}catch(error){if(lost(error))return start(error.message);status.replaceChildren(note(error.message,'error'));go.disabled=refuse.disabled=false;}
   }});
   const refuse=el('button',{type:'button',class:'plain',text:'取消',onclick:()=>{
    const to=new URL(request.redirectUri);to.searchParams.set('error','access_denied');to.searchParams.set('state',request.state);
@@ -241,8 +245,8 @@ async function authorize(request,failed){
   return card(title,el('p',{class:'lead'},'当前账号：',el('b',{text:accountName()})),note('如果你没有在那个应用里点过登录，请选取消。'),status,el('div',{class:'actions'},go,refuse));
  };
  if(account.signedIn)return ask(failed);
- // Signed in here and then not let through: the question, with the reason, so that nobody has to sign in again.
- return [card(title,note('登录后会回到那个应用，它看不到你的密码。如果不是你点的登录，请关闭这个页面。')),signedOut(failed,'error',()=>back().catch(error=>show(ask(error.message))))];
+ const done=()=>account.signedIn&&NOTICE?back().catch(error=>lost(error)?start(error.message):show(ask(error.message))):render();
+ return [card(title,el('p',{class:'lead',text:'登录后会回到那个应用。如果你没有在那个应用里点过登录，请关闭这个页面。'})),signedOut(failed,'error',done)];
 }
 
 // What a platform sign-in that did not work left in the address. Read once and taken out of the address, so that
@@ -261,15 +265,16 @@ async function render(message,failed){
  if(!request)return show(card(note('这个登录请求不完整，请回到应用重新开始。','error')));
  show(note('正在确认登录请求…'));show(...[await authorize(request,failed)].flat());
 }
-async function start(){
+// `said`: why the page starts over, shown above what it then has to say.
+async function start(said){
  const site=document.body.dataset.siteName;
  if(site)document.querySelector('#site').textContent=site+' / 账号';
  if(document.body.dataset.accent)document.documentElement.style.setProperty('--accent',document.body.dataset.accent);
  if(authorizing){document.querySelector('#title').textContent='应用登录';document.querySelector('#lead').textContent='';}
  const status=await open();
  if(status==='off')return show(card(el('p',{class:'lead',text:'本站尚未开放登录。'})));
- if(status==='error')return show(card(el('p',{class:'lead',text:'暂时无法确认登录状态。'}),el('div',{class:'actions'},el('button',{type:'button',class:'plain',text:'再试一次',onclick:start}))));
- const failed=signInError();
+ if(status==='error')return show(card(el('p',{class:'lead',text:'暂时无法确认登录状态。'}),el('div',{class:'actions'},el('button',{type:'button',class:'plain',text:'再试一次',onclick:()=>start(said)}))));
+ const failed=said||signInError();
  // Signed in all the same (linking a platform to this account did not work): the reason goes above the page.
  if(failed&&account.signedIn&&!authorizing)return show(card(note(failed,'error')),...signedIn());
  await render(undefined,failed);

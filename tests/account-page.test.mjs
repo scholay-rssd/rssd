@@ -71,6 +71,8 @@ function fakePage({path,search='',answers,...words}){
   replaceChildren(...nodes){this.own='';this.children=[...nodes];}
   setAttribute(name,value){this.attributes[name]=value;}
   addEventListener(name,listener){this.listeners[name]=listener;}
+  // What a browser says of a form whose required fields are filled in and ticked, unless the test says they are not.
+  reportValidity(){return this.valid!==false;}
   find(test){for(const child of this.children){if(typeof child==='string')continue;if(test(child))return child;const found=child.find(test);if(found)return found;}return null;}
  }
  const ids={view:new Node('div'),site:new Node('p'),title:new Node('h1'),lead:new Node('p')},body=new Node('body'),calls=[],left=[],replaced=[];
@@ -95,11 +97,13 @@ const sent={clientId:'ime',redirectUri:'xsime://sign-in',codeChallenge:'E9Melhoa
 const signedIn=[200,{csrf:'c1',signedIn:true,account:{email:'reader@example.test'},registration:true}];
 const run=async options=>{const page=fakePage(options);vm.runInNewContext(script,page.context);await page.settle();return page;};
 // A form sent the way a click on its button sends it, with these values in its fields.
-const submit=async(page,text,values={})=>{
+const submit=async(page,text,values={},{valid=true}={})=>{
  page.context.FormData=class{[Symbol.iterator](){return Object.entries(values)[Symbol.iterator]();}};
  const form=page.view.find(node=>node.tag==='form'&&node.find(child=>child.tag==='button'&&child.textContent===text));
- await form.listeners.submit({preventDefault(){}});await page.settle();
+ form.valid=valid;await form.listeners.submit({preventDefault(){}});await page.settle();
 };
+// Everything somebody could copy off the page: its text, and what its elements say of themselves.
+const onPage=page=>{const all=[page.view.textContent];(function walk(node){for(const child of node.children)if(typeof child!=='string'){all.push(...Object.values(child.attributes).map(String));walk(child);}})(page.view);return all.join('\n');};
 
 test('the authorize page leaves for a client only after the Center has named it',async()=>{
  // A client the site has not listed: an error, and the page stays where it is.
@@ -113,7 +117,7 @@ test('the authorize page leaves for a client only after the Center has named it'
 
  // Signed out: the request is named above the sign-in, with what signing in leads to.
  page=await run({path:'/account/authorize/',search:request,answers:{'/api/account/session':[200,{csrf:'c1',signedIn:false,registration:false}],'/api/account/authorize/check':[201,{client:{id:'ime',name:'犀术输入法'},signedIn:false}]}});
- assert.match(page.view.textContent,/^「犀术输入法」想用你的账号登录登录后会回到那个应用.*如果不是你点的登录，请关闭这个页面/);assert.ok(page.button('登录'));assert.equal(page.button('用这个账号继续'),null);assert.equal(page.button('还没有账号，去注册'),null);assert.deepEqual(page.left,[]);
+ assert.match(page.view.textContent,/^「犀术输入法」想用你的账号登录登录后会回到那个应用。如果你没有在那个应用里点过登录，请关闭这个页面。/);assert.ok(page.button('登录'));assert.equal(page.button('用这个账号继续'),null);assert.equal(page.button('还没有账号，去注册'),null);assert.deepEqual(page.left,[]);
  assert.equal(page.title.textContent,'应用登录');
 
  // Signed in already: asked, and only then to the address the Center answers with, not one the page builds.
@@ -122,8 +126,10 @@ test('the authorize page leaves for a client only after the Center has named it'
  assert.match(page.view.textContent,/「犀术输入法」想用你的账号登录.*reader@example\.test.*如果你没有在那个应用里点过登录，请选取消/);assert.deepEqual(page.left,[]);assert.equal(page.calls.some(call=>call.url==='/api/account/authorize'),false);
  await page.button('用这个账号继续').listeners.click();await page.settle();
  assert.deepEqual(page.left,['xsime://sign-in?code=rssd_code_x&state=state-0123456789']);assert.deepEqual(page.calls.at(-1).body,sent);assert.match(page.view.textContent,/已登录，正在回到应用/);
- // A browser that does not open the application by itself has the way there as a link.
- assert.equal(page.link('没有反应？点这里回到应用').attributes.href,'xsime://sign-in?code=rssd_code_x&state=state-0123456789');
+ // A browser that does not open the application by itself has a button for it. The code is nowhere on the page, where
+ // the visitor could be asked to copy it for somebody else.
+ assert.doesNotMatch(onPage(page),/rssd_code|xsime:/);
+ await page.button('没有反应？点这里回到应用').listeners.click();assert.deepEqual(page.left,Array(2).fill('xsime://sign-in?code=rssd_code_x&state=state-0123456789'));
 
  // Refusing tells the client so, at the address the Center accepted.
  page=await run({path:'/account/authorize/',search:request,answers});
@@ -140,7 +146,7 @@ test('whoever signs in or registers for a client goes straight back to it, and n
  const out=more=>[200,{csrf:'c1',signedIn:false,account:null,registration:true,...more}],done=[201,{signedIn:true,account:{email:'reader@example.test'}}];
  const callback='xsime://sign-in?code=rssd_code_x&state=state-0123456789',typed={email:'reader@example.test',password:'correct horse'};
  const answers={'/api/account/session':out(),'/api/account/authorize/check':[201,{client:{id:'ime',name:'犀术输入法'},signedIn:false}],'/api/account/sign-in':done,'/api/account/register':done,'/api/account/password/reset':[201,{signedIn:false,account:null}],'/api/account/authorize':[201,{callback}]};
- const asks={path:'/account/authorize/',search:request,answers},urls=page=>page.calls.map(call=>call.url.replace('/api/account/','')),asked=page=>urls(page).includes('authorize');
+ const asks={path:'/account/authorize/',search:request,answers,notice:'/privacy/'},urls=page=>page.calls.map(call=>call.url.replace('/api/account/','')),asked=page=>urls(page).includes('authorize');
  // Signing in: the request that was checked is the one that is agreed to, after the sign-in and without a question.
  let page=await run(asks);await submit(page,'登录',typed);
  assert.deepEqual(urls(page),['session','authorize/check','sign-in','authorize']);assert.deepEqual(page.calls.at(-1),{url:'/api/account/authorize',method:'POST',csrf:'c1',body:sent});
@@ -152,15 +158,38 @@ test('whoever signs in or registers for a client goes straight back to it, and n
  }
  // A forgotten password set anew is not a sign-in; the sign-in after it is.
  page=await run(asks);await page.button('忘记密码').listeners.click();await submit(page,'设新密码',{code:'rssd_reset_x',password:typed.password});
- assert.equal(asked(page),false);assert.deepEqual(page.left,[]);await submit(page,'登录',typed);assert.deepEqual(page.left,[callback]);
+ assert.equal(asked(page),false);assert.deepEqual(page.left,[]);assert.match(page.view.textContent,/新密码已设好，请用它登录/);await submit(page,'登录',typed);assert.deepEqual(page.left,[callback]);
  // A sign-in that is refused goes nowhere.
  page=await run({...asks,answers:{...answers,'/api/account/sign-in':[401,{error:{code:'account_sign_in_failed',message:'邮箱或密码不正确'}}]}});
  await submit(page,'登录',typed);assert.equal(asked(page),false);assert.deepEqual(page.left,[]);assert.match(page.view.textContent,/邮箱或密码不正确/);
+ // Nor does one whose answer does not say that somebody is signed in now, whatever another tab has left behind.
+ for(const answer of [{},{signedIn:false,account:null},{signedIn:0}]){
+  page=await run({...asks,answers:{...answers,'/api/account/sign-in':[201,answer]}});await submit(page,'登录',typed);assert.equal(asked(page),false);assert.deepEqual(page.left,[]);assert.ok(page.button('登录'));
+ }
+ // A form that a script sends with the box unticked is not sent on.
+ page=await run(asks);await submit(page,'登录',typed,{valid:false});assert.deepEqual(urls(page),['session','authorize/check']);assert.equal(page.button('登录').disabled,false);
+ // A site whose page has no box to tick asks after the sign-in: a password manager could have sent the form by itself.
+ page=await run({...asks,notice:undefined});await submit(page,'登录',typed);assert.equal(asked(page),false);assert.deepEqual(page.left,[]);
+ await page.button('用这个账号继续').listeners.click();await page.settle();assert.deepEqual(page.left,[callback]);
  // Signed in, and then the Center does not let the client through just now: the reason, and the button instead of a second sign-in.
  let tries=0;
  page=await run({...asks,answers:{...answers,'/api/account/authorize':()=>++tries===1?[429,{error:{code:'account_rate_limited',message:'操作太频繁，请稍后再试'}}]:[201,{callback}]}});
  await submit(page,'登录',typed);assert.deepEqual(page.left,[]);assert.match(page.view.textContent,/reader@example\.test.*操作太频繁/);assert.equal(page.button('登录'),null);
  await page.button('用这个账号继续').listeners.click();await page.settle();assert.deepEqual(page.left,[callback]);assert.equal(urls(page).filter(url=>url==='sign-in').length,1);
+
+ // The sign-in is gone by then, a browser that keeps no cookies for one: the page starts over and says why. It has no
+ // button that cannot work, neither here nor where the visitor pressed the button of the question.
+ const gone=[401,{error:{code:'account_sign_in_required',message:'请先登录'}}];
+ page=await run({...asks,answers:{...answers,'/api/account/authorize':gone}});await submit(page,'登录',typed);
+ assert.deepEqual(page.left,[]);assert.match(page.view.textContent,/请先登录/);assert.ok(page.button('登录'));assert.equal(page.button('用这个账号继续'),null);
+ let opened=0;
+ page=await run({...asks,answers:{...answers,'/api/account/session':()=>++opened===1?signedIn:out(),'/api/account/authorize':gone}});
+ await page.button('用这个账号继续').listeners.click();await page.settle();assert.match(page.view.textContent,/请先登录/);assert.ok(page.button('登录'));assert.equal(page.button('用这个账号继续'),null);
+ // And if the Center cannot be asked for a new session either, that is what the page says, and it can be tried again.
+ opened=0;
+ page=await run({...asks,answers:{...answers,'/api/account/session':()=>[2,3].includes(++opened)?[503,{error:{code:'upstream_unavailable',message:'x'}}]:out(),'/api/account/authorize':[403,{error:{code:'account_session_required',message:'请刷新页面后重试'}}]}});
+ await submit(page,'登录',typed);assert.match(page.view.textContent,/暂时无法确认登录状态/);await page.button('再试一次').listeners.click();await page.settle();
+ assert.match(page.view.textContent,/请刷新页面后重试/);assert.ok(page.button('登录'));
 
  // Signed in when the page opened, and nothing in the address changes that: neither what a platform's return leaves
  // there nor what a stranger puts there. The page asks, and until it is answered no code is made.
@@ -214,6 +243,11 @@ test('the account page shows the state the site reports',async()=>{
  page=await run({path:'/account/',answers:{'/api/account/session':()=>++sessions===1?signedIn:[200,{csrf:'c2',signedIn:false,registration:true}],'/api/account/sign-out':[403,{error:{code:'account_session_required',message:'请刷新页面后重试'}}]}});
  await page.button('退出').listeners.click();await page.settle();
  assert.match(page.view.textContent,/登录已过期，请重新登录/);assert.equal(page.calls.filter(call=>call.url==='/api/account/sign-out').length,1);
+ // Where no new session can be had, the page keeps what it knows of the account and goes on working.
+ sessions=0;
+ page=await run({path:'/account/',answers:{'/api/account/session':()=>++sessions===1?signedIn:[503,{error:{code:'upstream_unavailable',message:'x'}}],'/api/account/sign-out':[403,{error:{code:'account_session_required',message:'请刷新页面后重试'}}]}});
+ await page.button('退出').listeners.click();await page.settle();assert.match(page.view.textContent,/请刷新页面后重试/);
+ await page.button('注销账号').listeners.click();await page.button('取消').listeners.click();await page.settle();assert.match(page.view.textContent,/reader@example\.test/);
 });
 
 test('the mock serves the pages under a policy of the site\'s own files',async t=>{
@@ -312,6 +346,10 @@ test('an account turns improving the AI off and on, where the site has a name fo
  let sessions=0;
  page=await run({...asks,answers:{'/api/account/session':()=>++sessions===1?session(true):[200,{csrf:'c2',signedIn:false,registration:true}],[improve]:[403,{error:{code:'account_session_required',message:'请刷新页面后重试'}}]}});
  assert.equal(await turn(page,false),true);assert.match(page.view.textContent,/登录已过期，请重新登录/);
+ // Turned off while the page had to take a new session: it stays off when the page is drawn again.
+ let turned=0;
+ page=await run({...asks,answers:{'/api/account/session':session(true),[improve]:()=>++turned===1?[403,{error:{code:'account_session_required',message:'请刷新页面后重试'}}]:[201,{improve:false}]}});
+ assert.equal(await turn(page,false),false);await page.button('注销账号').listeners.click();await page.button('取消').listeners.click();await page.settle();assert.equal(box(page).checked,false);
  // A site without a name for it, and a Center that does not say, have no switch.
  page=await run({...asks,improve:undefined,answers:{'/api/account/session':session(true)}});assert.equal(box(page),null);assert.doesNotMatch(page.view.textContent,/安全审核/);
  page=await run({...asks,answers:{'/api/account/session':session(undefined)}});assert.equal(box(page),null);assert.ok(page.button('退出'));
@@ -327,6 +365,9 @@ test('an account turns improving the AI off and on, where the site has a name fo
  page=await run({...asks,answers:{'/api/account/session':()=>++opened===1?out:[503,{error:{code:'upstream_unavailable',message:'x'}}],'/api/account/sign-in':done,'/api/account/sign-out':[201,{signedIn:false,account:null}]}});
  await submit(page,'登录',{...typed,agreed:'yes'});assert.match(page.view.textContent,/reader@example\.test/);
  await page.button('退出').listeners.click();await page.settle();assert.equal(page.calls.at(-1).csrf,'c1');assert.ok(page.button('登录'));
+ // And if the session does not know the sign-in, in a browser that keeps no cookies, nobody is shown as signed in.
+ page=await run({...asks,answers:{'/api/account/session':out,'/api/account/sign-in':done}});
+ await submit(page,'登录',{...typed,agreed:'yes'});assert.match(page.view.textContent,/登录没有完成，请再试一次/);assert.ok(page.button('登录'));assert.equal(page.button('退出'),null);
 });
 
 test('a platform sign-in that did not work is explained once and leaves the address clean',async()=>{
