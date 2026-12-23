@@ -22,6 +22,20 @@ test('a site switches each service on by itself',()=>{
   assert.throws(()=>validateSiteServices({account:{enabled:true,pool:'xishu',notice}}),/隐私说明/);
 });
 
+test('a site puts its own words on the account page, one line each',()=>{
+ const account=more=>({account:{enabled:true,pool:'xishu',notice:'/privacy/',...more}});
+ const words={agreement:'发给示例 AI 的内容会交给某某云处理',improve:'帮助改进示例 AI'};
+ assert.deepEqual(site({services:account(words)}).services,account(words));
+ // The switch needs no notice. The rest of a sentence about the notice does.
+ validateSiteServices({account:{enabled:true,pool:'xishu',improve:words.improve}});
+ assert.throws(()=>validateSiteServices({account:{enabled:true,pool:'xishu',agreement:words.agreement}}),/隐私说明/);
+ for(const key of ['agreement','improve'])for(const text of ['',' ',' 前面有空格','两\n行','两\u2028行','字'.repeat(key==='improve'?41:101),true,null,['字']])
+  assert.throws(()=>validateSiteServices(account({[key]:text})),/账号页的文字/,JSON.stringify([key,text]));
+ validateSiteServices(account({agreement:'字'.repeat(100),improve:'字'.repeat(40)}));
+ // They belong to the account service alone.
+ assert.throws(()=>validateSiteServices({ai:{enabled:true,improve:words.improve}}),/站点服务配置无效/);
+});
+
 test('service settings hold switches only',()=>{
  for(const services of [
   null,[],{mail:{enabled:true}},{ai:true},{ai:{}},{ai:{enabled:'yes'}},
