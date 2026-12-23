@@ -19,9 +19,14 @@ export function validateSiteServices(value){
   if(!SITE_SERVICES.includes(name)||!service||typeof service!=='object'||Array.isArray(service)||typeof service.enabled!=='boolean')throw Error('站点服务配置无效');
   // notice: the site's own page that says what it keeps of a signed-in user. With it set, the account page
   // lets nobody sign in or register without ticking that they agree to it.
-  const allowed=name==='account'?['enabled','pool','notice']:['enabled'];
+  // agreement: what else that box says, after the notice's name, in the site's own words; who processes what is sent
+  // to its AI, for one. improve: what the account page calls its switch for improving the site's AI. Set it only where
+  // the Center keeps signed-in users' conversations for that; without it the page has no switch.
+  const allowed=name==='account'?['enabled','pool','notice','agreement','improve']:['enabled'];
   if(Object.keys(service).some(key=>!allowed.includes(key)))throw Error('站点服务配置无效');
   if(service.notice!==undefined&&(typeof service.notice!=='string'||service.notice.length>200||!/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(service.notice)||service.notice.startsWith('/account/')))throw Error('隐私说明须是本站的一个页面路径，以 / 开头和结尾');
+  for(const [key,most] of [['agreement',100],['improve',40]])if(service[key]!==undefined&&(typeof service[key]!=='string'||service[key].trim()!==service[key]||!service[key]||service[key].length>most||/[\p{Cc}\p{Zl}\p{Zp}]/u.test(service[key])))throw Error('账号页的文字须是一行，不超过 '+most+' 字');
+  if(service.agreement!==undefined&&!service.notice)throw Error('账号页的勾选文字须和隐私说明一起设');
   if(name==='account'&&(service.enabled?!id.test(service.pool||''):service.pool!==undefined&&!id.test(service.pool)))throw Error('通行证服务须指明用户池');
  }
  if(value.storage?.enabled&&!value.account?.enabled)throw Error('存储服务须同时开启通行证服务');
