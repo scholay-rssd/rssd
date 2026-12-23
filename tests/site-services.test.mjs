@@ -36,6 +36,28 @@ test('a site puts its own words on the account page, one line each',()=>{
  assert.throws(()=>validateSiteServices({ai:{enabled:true,improve:words.improve}}),/站点服务配置无效/);
 });
 
+test('an account page in English says what the Chinese one says',()=>{
+ const account=more=>({account:{enabled:true,pool:'xishu',notice:'/privacy/',...more}});
+ const words={agreement:'发给示例 AI 的内容会交给某某云处理',improve:'帮助改进示例 AI'};
+ const english={agreement:'what I send to Example AI will be passed to Some Cloud for processing',improve:'Help improve Example AI',clients:{ime:'Example Input'}};
+ assert.deepEqual(site({services:account({...words,english})}).services,account({...words,english}));
+ // A site with no words of its own has none to give in English. An application need not have a name there.
+ validateSiteServices(account({english:{}}));validateSiteServices({account:{enabled:true,pool:'xishu',english:{clients:{}}}});
+ validateSiteServices(account({...words,english:{agreement:english.agreement,improve:english.improve}}));
+ // One language without the other, on either side.
+ for(const more of [{...words,english:{}},{...words,english:{agreement:english.agreement}},{...words,english:{improve:english.improve}},{improve:words.improve,english:{agreement:english.agreement,improve:english.improve}},{english:{improve:english.improve}}])
+  assert.throws(()=>validateSiteServices(account(more)),/须一起设/,JSON.stringify(more));
+ for(const key of ['agreement','improve'])for(const text of ['',' ','before ','two\nlines','two\u2028lines','x'.repeat(key==='improve'?81:201),true,null,['x']])
+  assert.throws(()=>validateSiteServices(account({...words,english:{...english,[key]:text}})),/账号页的英文/,JSON.stringify([key,text]));
+ validateSiteServices(account({...words,english:{agreement:'x'.repeat(200),improve:'x'.repeat(80)}}));
+ for(const wrong of [true,null,'en',[],{enabled:true},{notice:'/en/privacy/'}])assert.throws(()=>validateSiteServices(account({english:wrong})),/英文配置无效/,JSON.stringify(wrong));
+ const named=clients=>()=>validateSiteServices(account({english:{clients}})),many=count=>Object.fromEntries(Array.from({length:count},(_,index)=>['app-'+index,'App']));
+ for(const clients of [true,null,[],['Example'],{Ime:'Example'},{'':'Example'},{ime:''},{ime:' x'},{ime:'two\nlines'},{ime:'x'.repeat(61)},{ime:null},many(11)])assert.throws(named(clients),/应用的英文名/,JSON.stringify(clients));
+ named({ime:'x'.repeat(60)})();named(many(10))();
+ // It belongs to the account service alone.
+ assert.throws(()=>validateSiteServices({ai:{enabled:true,english:{}}}),/站点服务配置无效/);
+});
+
 test('service settings hold switches only',()=>{
  for(const services of [
   null,[],{mail:{enabled:true}},{ai:true},{ai:{}},{ai:{enabled:'yes'}},

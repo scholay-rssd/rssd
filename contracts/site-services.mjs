@@ -4,6 +4,9 @@
 // credentials are the Center's, never a site profile's.
 export const SITE_SERVICES=['guestbook','ai','account','storage'];
 const id=/^[a-z][a-z0-9-]{1,48}$/;
+// A site's own words on its account page, and how long each may be. English takes about twice the letters.
+const WORDS={agreement:100,improve:40};
+const oneLine=(text,most)=>typeof text==='string'&&text!==''&&text.trim()===text&&text.length<=most&&!/[\p{Cc}\p{Zl}\p{Zp}]/u.test(text);
 
 // First path segments an application must leave alone. Articles and sections
 // own theirs through indexed addresses, so an application gives way.
@@ -23,11 +26,24 @@ export function validateSiteServices(value){
   // to its AI, for one. improve: what the account page calls its switch for improving the site's AI; without it the page
   // has no switch. Set it only where the Center keeps signed-in users' conversations for that and keeps compliance
   // records: the page says beside the switch that a copy stays 30 days for a review of safety.
-  const allowed=name==='account'?['enabled','pool','notice','agreement','improve']:['enabled'];
+  // english: the page speaks English to a browser whose language is not Chinese, with these for the site's own words
+  // (agreement: how the sentence goes on after "I have read and agree to the Privacy Notice, and"). clients: what an
+  // application is called in English, by its id at the Center, which has one name for each. {} where there is nothing to say.
+  const allowed=name==='account'?['enabled','pool','notice','agreement','improve','english']:['enabled'];
   if(Object.keys(service).some(key=>!allowed.includes(key)))throw Error('站点服务配置无效');
   if(service.notice!==undefined&&(typeof service.notice!=='string'||service.notice.length>200||!/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(service.notice)||service.notice.startsWith('/account/')))throw Error('隐私说明须是本站的一个页面路径，以 / 开头和结尾');
-  for(const [key,most] of [['agreement',100],['improve',40]])if(service[key]!==undefined&&(typeof service[key]!=='string'||service[key].trim()!==service[key]||!service[key]||service[key].length>most||/[\p{Cc}\p{Zl}\p{Zp}]/u.test(service[key])))throw Error('账号页的文字须是一行，不超过 '+most+' 字');
+  for(const [key,most] of Object.entries(WORDS))if(service[key]!==undefined&&!oneLine(service[key],most))throw Error('账号页的文字须是一行，不超过 '+most+' 字');
   if(service.agreement!==undefined&&!service.notice)throw Error('账号页的勾选文字须和隐私说明一起设');
+  if(service.english!==undefined){
+   const {english}=service,plain=value=>Boolean(value)&&typeof value==='object'&&!Array.isArray(value);
+   if(!plain(english)||Object.keys(english).some(key=>key!=='clients'&&!Object.hasOwn(WORDS,key)))throw Error('账号页的英文配置无效');
+   // Both languages say the same: neither has a word the other lacks.
+   for(const [key,most] of Object.entries(WORDS)){
+    if((english[key]===undefined)!==(service[key]===undefined))throw Error('账号页的中文和英文须一起设');
+    if(english[key]!==undefined&&!oneLine(english[key],most*2))throw Error('账号页的英文须是一行，不超过 '+most*2+' 个字符');
+   }
+   if(english.clients!==undefined&&(!plain(english.clients)||Object.keys(english.clients).length>10||Object.entries(english.clients).some(([client,called])=>!id.test(client)||!oneLine(called,60))))throw Error('应用的英文名无效');
+  }
   if(name==='account'&&(service.enabled?!id.test(service.pool||''):service.pool!==undefined&&!id.test(service.pool)))throw Error('通行证服务须指明用户池');
  }
  if(value.storage?.enabled&&!value.account?.enabled)throw Error('存储服务须同时开启通行证服务');
