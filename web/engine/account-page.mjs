@@ -18,9 +18,11 @@ export async function attachAccount({target,site,manifest}){
  if(!site.services?.account?.enabled||site.apps?.some(app=>app.home))return manifest;
  const read=name=>readFile(new URL('../account/'+name,import.meta.url),'utf8');
  const accent=/^#[0-9a-fA-F]{3,8}$/.test(site.accent||'')?site.accent:'';
+ // The site's notice page (contracts/site-services.mjs). With one, nobody signs in or registers without agreeing to it.
+ const notice=site.services.account.notice||'';
  const page=(title,route)=>template
   .replace(/<title>[^<]*<\/title>/,()=>`<title>${esc(title+' · '+site.name)}</title><link rel="canonical" href="${esc(site.origin+route)}">`)
-  .replace('<body>',()=>`<body data-site-name="${esc(site.name)}"${accent?` data-accent="${accent}"`:''}>`);
+  .replace('<body>',()=>`<body data-site-name="${esc(site.name)}"${accent?` data-accent="${accent}"`:''}${notice?` data-notice="${esc(notice)}"`:''}>`);
  const template=await read('index.html');
  if(!template.includes('<body>')||!/<title>[^<]*<\/title>/.test(template))throw Error('Account template changed');
  await mkdir(join(target,'account/authorize'),{recursive:true});
