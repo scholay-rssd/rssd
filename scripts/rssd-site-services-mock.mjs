@@ -6,7 +6,7 @@
 //   node scripts/rssd-site-services-mock.mjs [--port 8791] [--origin http://localhost:5173]
 //        [--client ime=xsime://sign-in]
 //        [--daily 3] [--daily-signed-in 30] [--per-minute 10] [--delay 40] [--models fast,deep] [--own-key]
-//        [--no-registration] [--email-codes] [--account-pages]
+//        [--no-registration] [--email-codes] [--account-pages] [--notice /privacy/]
 //        [--identities linuxdo] [--no-identity-create]
 //        [--platform linuxdo[=http://127.0.0.1:5187]] [--daily-platform 100] [--platform-sandbox]
 //
@@ -18,7 +18,8 @@
 // six-digit codes for registering and resetting a password; the mock prints each code instead of
 // mailing it, and GET /mock/email-code?email=…&purpose=… returns the latest one.
 // --account-pages also serves the engine's account pages at /account/ and /account/authorize/, so a
-// client application can be taken through a whole sign-in in a browser without a site.
+// client application can be taken through a whole sign-in in a browser without a site. --notice names the
+// site's notice page, as `services.account.notice` does: the pages then ask for agreement before a sign-in.
 // --identities linuxdo adds sign-in with an outside platform ("用 LINUX DO 登录", docs/app-platform-callers.md):
 // GET /api/account/oauth/linuxdo/start and …/callback, both redirects, and POST /api/account/credentials.
 // The mock is the platform too: its consent page is /mock/oauth/linuxdo/authorize, where you type who you are there.
@@ -38,10 +39,10 @@ import {pathToFileURL} from 'node:url';
 const PAGES={'/account/':['account/index.html','text/html; charset=utf-8'],'/account/authorize/':['account/authorize/index.html','text/html; charset=utf-8'],
  '/account/style.css':['account/style.css','text/css; charset=utf-8'],'/account/app.js':['account/app.js','text/javascript; charset=utf-8']};
 // Builds those pages into a temporary folder and returns it, for the `pages` option.
-export async function buildAccountPages({name='Mock site',origin='http://127.0.0.1',accent}={}){
+export async function buildAccountPages({name='Mock site',origin='http://127.0.0.1',accent,notice}={}){
  const {attachAccount}=await import('../web/engine/account-page.mjs');
  const target=await mkdtemp(join(tmpdir(),'rssd-account-pages-'));
- await attachAccount({target,site:{name,origin,accent,services:{account:{enabled:true,pool:'mock'}}},manifest:{hashes:{}}});
+ await attachAccount({target,site:{name,origin,accent,services:{account:{enabled:true,pool:'mock',...(notice?{notice}:{})}}},manifest:{hashes:{}}});
  return target;
 }
 // The application ID the mock's forum knows; a real one is assigned by the platform.
@@ -491,6 +492,7 @@ function options(argv){
   else if(name==='--identities'){result.identities=value().split(',').map(item=>item.trim()).filter(Boolean);if(result.identities.some(id=>id!=='linuxdo'))throw Error('--identities knows linuxdo only');}
   else if(name==='--no-identity-create')result.identityCreate=false;
   else if(name==='--account-pages')result.accountPages=true;
+  else if(name==='--notice')result.notice=value();
   else if(name==='--client'){
    // --client id=redirect-uri[,redirect-uri]  (repeatable)
    const [id,uris]=value().split(/=(.*)/s);if(!/^[a-z][a-z0-9-]{1,48}$/.test(id||'')||!uris)throw Error('--client needs id=redirect-uri');
@@ -520,8 +522,8 @@ function options(argv){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  let parsed;try{parsed=options(process.argv.slice(2));}catch(error){console.error(error.message);process.exit(2);}
- const {port=8791,accountPages,...rest}=parsed;
- if(accountPages)rest.pages=await buildAccountPages({origin:'http://127.0.0.1:'+port});
+ const {port=8791,accountPages,notice,...rest}=parsed;
+ if(accountPages)rest.pages=await buildAccountPages({origin:'http://127.0.0.1:'+port,notice});
  // Loopback only: this is a development aid, not a service.
  createMockServer(rest).listen(port,'127.0.0.1',()=>console.log(`Site services mock: http://127.0.0.1:${port}/api/ai/* and /api/account/*`+(rest.pages?`, pages at /account/`:'')+(rest.platform?`, ${rest.platform.id} users at /api/ai/platform/${rest.platform.id}/chat`:'')));
 }

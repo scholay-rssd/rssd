@@ -33,6 +33,12 @@ test('a site with the account service gets its account pages, and only such a si
  }
  const plain=await attachAccount({target,site:{...site,accent:'red;}body{display:none'},manifest:{hashes:{}}});
  assert.ok(plain.account);assert.doesNotMatch(await readFile(join(target,'account/index.html'),'utf8'),/data-accent/);
+ // A site that names its notice page has it on both pages, for the box nobody signs in without ticking; others have none.
+ assert.doesNotMatch(await readFile(join(target,'account/index.html'),'utf8'),/data-notice/);
+ await attachAccount({target,site:{...site,services:{...site.services,account:{...site.services.account,notice:'/privacy/'}}},manifest:{hashes:{}}});
+ for(const file of ['account/index.html','account/authorize/index.html'])assert.match(await readFile(join(target,file),'utf8'),/ data-notice="\/privacy\/">/);
+ const script=await readFile(join(target,'account/app.js'),'utf8');
+ assert.match(script,/type:'checkbox',name:'agreed'/);assert.match(script,/required:true,type:'checkbox'/);
  assert.doesNotMatch(await readFile(join(target,'account/app.js'),'utf8'),/innerHTML|insertAdjacentHTML|document\.write|eval\(/);
 });
 
