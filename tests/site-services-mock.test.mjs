@@ -294,7 +294,8 @@ test('with a platform the mock serves its users by the platform\'s token alone, 
  const none=await ask(null);assert.equal(none.headers.get('access-control-allow-origin'),forum);await failure(none,'platform_auth_failed');
  for(const claims of [{channel:'sandbox'},{appId:'00000000-0000-7000-8000-000000000001'},{expiresIn:-1},{path:'/api/ai/chat'},{sub:'abc'}])await failure(await ask(server.platformToken(base,{sub:'3003',...claims})),'platform_auth_failed');
  await failure(await ask(server.platformToken(base,{sub:'3003'}),{url:route+'?x=1'}),'platform_auth_failed');
- await failure(await ask(issued.authorization.slice(0,-2)+'AA'),'platform_auth_failed');
+ // Another signature. Its first character is changed: the last ones hold few of its bits, and could stay what they mean.
+ await failure(await ask(issued.authorization.replace(/\.([^.])([^.]*)$/,(whole,first,rest)=>'.'+(first==='A'?'B':'A')+rest)),'platform_auth_failed');
  // A page session does not open the platform's route, and the platform's token does not open the page's.
  const b=await open();
  await failure(await fetch(route,{method:'POST',headers:b.headers,body}),'platform_auth_failed');
