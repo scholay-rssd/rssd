@@ -16,6 +16,10 @@ test('a site switches each service on by itself',()=>{
  assert.deepEqual(validateSiteServices({}),{});
  // A switched-off account may keep its pool, so it can be switched back on.
  validateSiteServices({account:{enabled:false,pool:'xishu'}});validateSiteServices({account:{enabled:false}});
+ // The page a user agrees to at sign-in is a path on the site itself.
+ validateSiteServices({account:{enabled:true,pool:'xishu',notice:'/privacy/'}});validateSiteServices({account:{enabled:true,pool:'xishu',notice:'/about/privacy-notice/'}});
+ for(const notice of ['privacy','/privacy','https://elsewhere.example/privacy/','//elsewhere.example/','/a b/','/account/privacy/','',1])
+  assert.throws(()=>validateSiteServices({account:{enabled:true,pool:'xishu',notice}}),/隐私说明/);
 });
 
 test('service settings hold switches only',()=>{
