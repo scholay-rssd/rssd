@@ -245,6 +245,43 @@ test('whoever signs in or registers for a client goes straight back to it, and n
  await submit(page,'登录',typed);assert.equal(urls(page).some(url=>url.startsWith('authorize')),false);assert.deepEqual(page.left,[]);assert.ok(page.button('退出'));
 });
 
+test('who is signed in here can take another account to the application',async()=>{
+ const gone=[201,{signedIn:false,account:null}],callback='xsime://sign-in?code=rssd_code_y&state=state-0123456789',typed={email:'other@example.test',password:'correct horse'},three=['用这个账号继续','取消','换一个账号'];
+ const answers={'/api/account/session':signedIn,'/api/account/authorize/check':[201,{client:{id:'ime',name:'犀术输入法'},signedIn:true}],'/api/account/sign-out':gone,'/api/account/sign-in':[201,{signedIn:true,account:{email:typed.email}}],'/api/account/authorize':[201,{callback}]};
+ const asks={path:'/account/authorize/',search:request,answers,notice:'/privacy/'},press=async(page,text)=>{await page.button(text).listeners.click();await page.settle();};
+ const urls=page=>page.calls.map(call=>call.url.replace('/api/account/','')),disabled=page=>three.map(text=>page.button(text).disabled),error=page=>page.view.find(node=>node.className==='error');
+ // This browser is signed out and the form comes, under the application's name. Signing in there leads straight back.
+ let page=await run(asks);await press(page,'换一个账号');
+ assert.deepEqual(page.calls[2],{url:'/api/account/sign-out',method:'POST',csrf:'c1',body:{}});assert.match(page.view.textContent,/^「犀术输入法」想用你的账号登录登录后会回到那个应用/);
+ assert.ok(page.button('登录'));assert.doesNotMatch(page.view.textContent,/reader@example\.test/);for(const text of three)assert.equal(page.button(text),null,text);assert.deepEqual(page.left,[]);
+ await submit(page,'登录',typed);assert.deepEqual(urls(page),['session','authorize/check','sign-out','authorize/check','sign-in','authorize']);assert.deepEqual(page.left,[callback]);
+ // A site whose page has no box asks once more, now about the other account.
+ page=await run({...asks,notice:undefined});await press(page,'换一个账号');await submit(page,'登录',typed);assert.deepEqual(page.left,[]);
+ assert.match(page.view.textContent,/当前账号：other@example\.test/);await press(page,'用这个账号继续');assert.deepEqual(page.left,[callback]);
+ // While one of them is at work no other can be pressed: nobody goes back with the account they are leaving.
+ const held=[],watched=(route,answer)=>({...asks,answers:{...answers,['/api/account/'+route]:()=>{held.push(disabled(page));return answer;}}});
+ page=await run(watched('sign-out',gone));await press(page,'换一个账号');page=await run(watched('authorize',[201,{callback}]));await press(page,'用这个账号继续');
+ assert.deepEqual(held,Array(2).fill([true,true,true]));
+ // Still signed in: the reason, and everything can be pressed again. The reason goes with the next try.
+ const said=[],busy=[429,{error:{code:'account_rate_limited',message:'操作太频繁，请稍后再试'}}];
+ page=await run({...asks,answers:{...answers,'/api/account/sign-out':()=>{said.push(error(page)?.textContent);if(said.length===2)throw Error('no connection');return said.length===1?busy:gone;}}});
+ await press(page,'换一个账号');assert.match(page.view.textContent,/当前账号：reader@example\.test.*操作太频繁/);assert.deepEqual(disabled(page),[false,false,false]);
+ await press(page,'换一个账号');assert.match(page.view.textContent,/当前账号：reader@example\.test.*网络不通/);assert.deepEqual(disabled(page),[false,false,false]);
+ await press(page,'换一个账号');assert.deepEqual(said,[undefined,undefined,undefined]);assert.ok(page.button('登录'));assert.equal(error(page),null);
+ // The sign-in was gone already. That is what was asked for, so there is the form and not a word about it.
+ const cookie=[403,{error:{code:'account_session_required',message:'请刷新页面后重试'}}],again=second=>{let opened=0;return {...asks,answers:{...answers,'/api/account/session':()=>++opened===1?signedIn:second,'/api/account/sign-out':cookie}};};
+ page=await run(again([200,{csrf:'c2',signedIn:false,registration:true}]));await press(page,'换一个账号');assert.ok(page.button('登录'));assert.equal(error(page),null);assert.equal(urls(page).filter(url=>url==='sign-out').length,1);
+ await submit(page,'登录',typed);assert.deepEqual(page.left,[callback]);assert.equal(page.calls.at(-1).csrf,'c2');
+ // If the Center cannot be asked, the page stays with what it knows.
+ page=await run(again([503,{error:{code:'upstream_unavailable',message:'x'}}]));await press(page,'换一个账号');assert.match(page.view.textContent,/当前账号：reader@example\.test.*请刷新页面后重试/);assert.deepEqual(disabled(page),[false,false,false]);
+});
+
+test('no field has letters so small that an iPhone enlarges the page for it',async()=>{
+ const style=(await readFile(new URL('../web/account/style.css',import.meta.url),'utf8')).replace(/\/\*.*?\*\//gs,''),fonts=[];
+ for(const [,selector,rules] of style.matchAll(/([^{}]+)\{([^{}]*)\}/g))if(/\binput\b/.test(selector))for(const [,name,value] of rules.matchAll(/(?:^|;)(font(?:-size)?):([^;]*)/g))fonts.push(selector.trim()+' '+name+' '+value);
+ assert.deepEqual(fonts,['input font inherit','input font-size 16px']);
+});
+
 test('the account page shows the state the site reports',async()=>{
  // The same address values on the account page itself are not a request.
  let page=await run({path:'/account/',search:request,answers:{'/api/account/session':signedIn,'/api/ai/session':[200,{signedIn:true,limit:300,remaining:298}]}});
@@ -509,6 +546,8 @@ test('an application signs in through the English page, under the name the site 
  page=await run(asked);assert.match(page.view.textContent,/Current account: reader@example\.test/);assert.doesNotMatch(onPage(page),CHINESE);
  await page.button('Continue with this account').listeners.click();await page.settle();await page.button('Nothing happening? Go back to the app').listeners.click();assert.deepEqual(page.left,[callback,callback]);
  page=await run(asked);await page.button('Cancel').listeners.click();assert.deepEqual(page.left,['xsime://sign-in?error=access_denied&state=state-0123456789']);assert.match(page.view.textContent,/^Canceled\./);
+ page=await run({...asked,answers:{...asked.answers,'/api/account/sign-out':[201,{signedIn:false,account:null}]}});await page.button('Use another account').listeners.click();await page.settle();
+ assert.doesNotMatch(onPage(page),CHINESE);await submit(page,'Sign in',typed);assert.deepEqual(page.left,[callback]);
  // An application the site has no English name for has the one the Center gives, whatever its id is.
  for(const id of ['other','constructor']){page=await run({...asks,answers:{...answers,'/api/account/authorize/check':named(id)}});assert.match(page.view.textContent,/^“犀术输入法” wants to sign in/);}
  page=await run({...asks,english:JSON.stringify({site:'Demo',home:'/'})});assert.match(page.view.textContent,/^“犀术输入法” wants to sign in/);

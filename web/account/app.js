@@ -267,15 +267,24 @@ async function authorize(request,failed){
  const lost=error=>['account_session_required','account_sign_in_required','account_required'].includes(error.code);
  const ask=error=>{
   const status=el('div',{},error&&note(error,'error'));
+  // One thing at a time: nobody goes back with the account they are just leaving.
+  const hold=on=>{for(const button of [go,refuse,other])button.disabled=on;};
   const go=el('button',{type:'button',text:t('用这个账号继续','Continue with this account'),onclick:async()=>{
-   go.disabled=refuse.disabled=true;status.replaceChildren();
-   try{await back();}catch(error){if(lost(error))return start(error.message);status.replaceChildren(note(error.message,'error'));go.disabled=refuse.disabled=false;}
+   hold(true);status.replaceChildren();
+   try{await back();}catch(error){if(lost(error))return start(error.message);status.replaceChildren(note(error.message,'error'));hold(false);}
   }});
   const refuse=el('button',{type:'button',class:'plain',text:t('取消','Cancel'),onclick:()=>{
    const to=new URL(request.redirectUri);to.searchParams.set('error','access_denied');to.searchParams.set('state',request.state);
    leave(to.toString(),t('已取消，正在回到应用。之后可以关闭这个页面。','Canceled. Taking you back to the app. You can then close this page.'));
   }});
-  return card(title,el('p',{class:'lead'},t('当前账号：','Current account: '),el('b',{text:accountName()})),note(t('如果你没有在那个应用里点过登录，请选取消。','If you did not start this in that app, choose Cancel.')),status,el('div',{class:'actions'},go,refuse));
+  // Signing out in the application leaves this browser signed in, so whoever wants another account changes it here: the
+  // browser is signed out, and the form comes. It comes as well if the sign-in turns out to be gone already.
+  const other=el('button',{type:'button',class:'link',text:t('换一个账号','Use another account'),onclick:async()=>{
+   hold(true);status.replaceChildren();
+   try{await post('sign-out');}catch(error){if(account.signedIn){status.replaceChildren(note(error.message,'error'));return hold(false);}}
+   return render();
+  }});
+  return card(title,el('p',{class:'lead'},t('当前账号：','Current account: '),el('b',{text:accountName()})),note(t('如果你没有在那个应用里点过登录，请选取消。','If you did not start this in that app, choose Cancel.')),status,el('div',{class:'actions'},go,refuse),el('p',{class:'links'},other));
  };
  if(account.signedIn)return ask(failed);
  const done=()=>account.signedIn&&NOTICE?back().catch(error=>lost(error)?start(error.message):show(ask(error.message))):render();

@@ -9,7 +9,8 @@ header>p:last-child,.hint{color:var(--muted)}header>p:last-child:empty{display:n
 .card{padding:24px 0;border-bottom:1px solid var(--line)}.card>:last-child{margin-bottom:0}
 .lead{margin:0 0 12px;overflow-wrap:anywhere}.hint{font-size:13px;margin:10px 0}
 label{display:block;font-size:13px;font-weight:550;margin:16px 0 0}
-input{display:block;width:100%;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:7px;padding:10px 12px;margin-top:6px}
+/* A field with letters under 16px makes an iPhone enlarge the whole page when it is tapped, and leave it enlarged. */
+input{display:block;width:100%;font:inherit;font-size:16px;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:7px;padding:10px 12px;margin-top:6px}
 input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button{border:1px solid var(--accent);border-radius:7px;background:var(--accent);color:var(--paper);font:inherit;cursor:pointer;padding:10px 20px}
 button:disabled{opacity:.45;cursor:default}
@@ -19,7 +20,7 @@ a.button{display:inline-block;border:1px solid var(--accent);border-radius:7px;p
 .agree{display:flex;align-items:flex-start;gap:8px;font-weight:400;font-size:14px}.agree input{width:auto;margin:5px 0 0;flex:none}.agree span{min-width:0;overflow-wrap:anywhere}
 .switch{margin:0;font-size:15px;font-weight:550}
 .actions{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0 0}.links{display:flex;flex-wrap:wrap;gap:8px 20px;margin:18px 0 0}
-.code{display:flex;gap:10px;align-items:center;margin-top:6px}.code input{margin-top:0;flex:1;min-width:0}.code button{white-space:nowrap;padding:10px 14px}
+.code{display:flex;gap:10px;margin-top:6px}.code input{margin-top:0;flex:1;min-width:0}.code button{white-space:nowrap;padding:10px 14px}
 .sent{display:block;font-weight:400;color:var(--muted);font-size:13px}.sent:empty{display:none}.sent .error{margin:4px 0 0}
 .me{display:flex;align-items:center;justify-content:space-between;gap:16px}.me b{overflow-wrap:anywhere}.me small{display:block;color:var(--muted)}
 .error{color:light-dark(#9a342c,#ffa99d);font-size:13px;margin:12px 0 0}.notice{color:var(--accent);font-size:13px;margin:12px 0 0}
