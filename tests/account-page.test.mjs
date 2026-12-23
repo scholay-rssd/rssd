@@ -37,6 +37,11 @@ test('a site with the account service gets its account pages, and only such a si
  assert.doesNotMatch(await readFile(join(target,'account/index.html'),'utf8'),/data-notice/);
  await attachAccount({target,site:{...site,services:{...site.services,account:{...site.services.account,notice:'/privacy/'}}},manifest:{hashes:{}}});
  for(const file of ['account/index.html','account/authorize/index.html'])assert.match(await readFile(join(target,file),'utf8'),/ data-notice="\/privacy\/">/);
+ // With the version the notice states, both pages have that too. A version without a notice is nothing to agree to.
+ await attachAccount({target,site:{...site,services:{...site.services,account:{...site.services.account,notice:'/privacy/'}}},manifest:{hashes:{}},noticeVersion:'2'});
+ for(const file of ['account/index.html','account/authorize/index.html'])assert.match(await readFile(join(target,file),'utf8'),/ data-notice="\/privacy\/" data-notice-version="2">/);
+ await attachAccount({target,site,manifest:{hashes:{}},noticeVersion:'2'});
+ assert.doesNotMatch(await readFile(join(target,'account/index.html'),'utf8'),/data-notice/);
  const script=await readFile(join(target,'account/app.js'),'utf8');
  assert.match(script,/type:'checkbox',name:'agreed'/);assert.match(script,/required:true,type:'checkbox'/);
  assert.doesNotMatch(await readFile(join(target,'account/app.js'),'utf8'),/innerHTML|insertAdjacentHTML|document\.write|eval\(/);
@@ -49,7 +54,7 @@ test('account pages carry no analytics',()=>{
 });
 
 // Enough of a document for the page's script: elements that keep their children, text and listeners.
-function fakePage({path,search='',answers}){
+function fakePage({path,search='',answers,notice,noticeVersion}){
  class Node{
   constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.listeners={};this.className='';this.dataset={};this.disabled=false;this.own='';}
   set textContent(value){this.children=[];this.own=String(value);}
@@ -61,7 +66,7 @@ function fakePage({path,search='',answers}){
   find(test){for(const child of this.children){if(typeof child==='string')continue;if(test(child))return child;const found=child.find(test);if(found)return found;}return null;}
  }
  const ids={view:new Node('div'),site:new Node('p'),title:new Node('h1'),lead:new Node('p')},body=new Node('body'),calls=[],left=[],replaced=[];
- body.dataset.siteName='Demo';
+ Object.assign(body.dataset,{siteName:'Demo',...(notice?{notice}:{}),...(noticeVersion?{noticeVersion}:{})});
  const document={querySelector:selector=>ids[selector.slice(1)],createElement:tag=>new Node(tag),body,documentElement:{style:{setProperty(){}}}};
  const location={pathname:path,search,assign:address=>left.push(address)};
  const fetch=async(url,options={})=>{
@@ -168,9 +173,9 @@ test('the mock serves the pages under a policy of the site\'s own files',async t
  assert.equal((await fetch('http://127.0.0.1:'+bare.address().port+'/account/')).status,404);
 });
 
-// A form with no fields to read, sent the way a click on its button sends it.
-const submit=async(page,text)=>{
- page.context.FormData=class{[Symbol.iterator](){return [][Symbol.iterator]();}};
+// A form sent the way a click on its button sends it, with these values in its fields.
+const submit=async(page,text,values={})=>{
+ page.context.FormData=class{[Symbol.iterator](){return Object.entries(values)[Symbol.iterator]();}};
  const form=page.view.find(node=>node.tag==='form'&&node.find(child=>child.tag==='button'&&child.textContent===text));
  await form.listeners.submit({preventDefault(){}});await page.settle();
 };
@@ -190,6 +195,36 @@ test('a site that offers a platform shows the way in as a plain link back to thi
  // On a client's request the link comes back to the request, whole.
  page=await run({path:'/account/authorize/',search:request,answers:{'/api/account/session':out(),'/api/account/authorize/check':[201,{client:{id:'ime',name:'犀术输入法'},signedIn:false}]}});
  assert.equal(page.link('用 LINUX DO 登录').attributes.href,START+encodeURIComponent('/account/authorize/'+request));
+});
+
+test('the version of the notice goes with a sign-in the box was ticked for, and with nothing else',async()=>{
+ const out=[200,{csrf:'c1',signedIn:false,registration:true,providers:['linuxdo'],notice:true}],done=[201,{signedIn:true,account:{email:'reader@example.test'}}];
+ const answers={'/api/account/session':out,'/api/account/sign-in':done,'/api/account/register':done},typed={email:'reader@example.test',password:'correct horse'};
+ const last=(page,route)=>page.calls.filter(call=>call.url==='/api/account/'+route).at(-1).body;
+ // The link's own handler: `ticked` is the box in the same card, undefined where the card has none.
+ const follow=(page,text,ticked)=>{
+  const link=page.link(text),at={href:link.attributes.href,closest:()=>({querySelector:()=>ticked===undefined?null:{checked:ticked,reportValidity(){at.asked=true;}}})};
+  let stopped=false;link.listeners.click({currentTarget:at,preventDefault(){stopped=true;}});return {href:at.href,stopped,asked:Boolean(at.asked)};
+ };
+ const asks={path:'/account/',answers,notice:'/privacy/',noticeVersion:'2'};
+ let page=await run(asks);await submit(page,'登录',{...typed,agreed:'yes'});assert.deepEqual(last(page,'sign-in'),{...typed,notice:'2'});
+ page=await run(asks);await page.button('还没有账号，去注册').listeners.click();await submit(page,'注册并登录',{...typed,agreed:'yes'});assert.deepEqual(last(page,'register'),{...typed,notice:'2'});
+ page=await run({...asks,answers:{...answers,'/api/account/session':[200,{...out[1],emailCodes:true}]}});
+ await page.button('还没有账号，去注册').listeners.click();await submit(page,'注册并登录',{...typed,code:' 123456 ',agreed:'yes'});assert.deepEqual(last(page,'register'),{...typed,code:'123456',notice:'2'});
+ // A platform's link: unticked it goes nowhere and asks for the box; ticked, the version is in its address.
+ page=await run(asks);
+ assert.deepEqual(follow(page,'用 LINUX DO 登录',false),{href:START+encodeURIComponent('/account/'),stopped:true,asked:true});
+ assert.deepEqual(follow(page,'用 LINUX DO 登录',true),{href:START+encodeURIComponent('/account/')+'&notice=2',stopped:false,asked:false});
+ // Linking a platform to an account that is signed in asks for nothing and says nothing.
+ page=await run({...asks,answers:{...answers,'/api/account/session':[200,{csrf:'c1',signedIn:true,account:{email:'reader@example.test',identities:[]},registration:true,providers:['linuxdo'],notice:true}]}});
+ assert.deepEqual(follow(page,'绑定 LINUX DO',undefined),{href:START+encodeURIComponent('/account/'),stopped:false,asked:false});
+ // Without a notice, without its version, with one the Center would refuse, or at a Center that does not say it takes
+ // one (it would refuse the sign-in itself), a sign-in is as it was.
+ const silent={answers:{...answers,'/api/account/session':[200,{...out[1],notice:undefined}]}};
+ for(const none of [{notice:undefined,noticeVersion:undefined},{noticeVersion:undefined},{notice:undefined},{noticeVersion:'第二版'},silent]){
+  page=await run({...asks,...none});assert.equal(follow(page,'用 LINUX DO 登录',true).href,START+encodeURIComponent('/account/'));
+  await submit(page,'登录',{...typed,agreed:'yes'});assert.deepEqual(last(page,'sign-in'),typed);
+ }
 });
 
 test('a platform sign-in that did not work is explained once and leaves the address clean',async()=>{

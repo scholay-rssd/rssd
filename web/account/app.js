@@ -18,14 +18,20 @@ const identityName=item=>PLATFORMS[item.platform]+'：'+item.label;
 // What to call the signed-in account: its address, or who it is on the platform it came in through.
 const accountName=()=>account.email||account.identities.map(identityName).join('、')||'已登录的账号';
 // The start of a platform sign-in, coming back to this page as it is now.
-const startAddress=id=>BASE+'oauth/'+id+'/start?return='+encodeURIComponent(location.pathname+location.search);
+const startAddress=(id,ticked)=>BASE+'oauth/'+id+'/start?return='+encodeURIComponent(location.pathname+location.search)+(agreed(ticked).notice?'&notice='+VERSION:'');
 // The site's notice page, where it has one: signing in and registering then need the box ticked.
 const NOTICE=/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(document.body.dataset.notice||'')?document.body.dataset.notice:'';
+// The version that page states of itself. The Center is told it with the sign-in, only when the box was ticked for it,
+// and only if its session says it takes one: a Center that does not know the field refuses the whole sign-in.
+const VERSION=/^[A-Za-z0-9._-]{1,64}$/.test(document.body.dataset.noticeVersion||'')?document.body.dataset.noticeVersion:'';
+const agreed=ticked=>NOTICE&&VERSION&&account.notice&&ticked?{notice:VERSION}:{};
 const agreement=()=>NOTICE&&el('label',{class:'agree'},el('input',{required:true,type:'checkbox',name:'agreed',value:'yes'}),el('span',{text:'我已阅读并同意'}),el('a',{href:NOTICE,target:'_blank',rel:'noopener',text:'《隐私说明》'}));
 // A platform sign-in starts with a link, so the box is checked here: unticked, the link asks for it and goes nowhere.
 const platformLink=(id,text)=>el('a',{class:'button plain',href:startAddress(id),text,onclick:event=>{
  const box=NOTICE&&event.currentTarget.closest('.card')?.querySelector('input[name=agreed]');
  if(box&&!box.checked){event.preventDefault();box.reportValidity();}
+ // Linking a platform to a signed-in account has no box, and says nothing of the notice.
+ else if(box)event.currentTarget.href=startAddress(id,true);
 }});
 
 function el(tag,props,...children){
@@ -50,7 +56,7 @@ async function open(){
  const data=await response.json().catch(()=>null);
  if(typeof data?.csrf!=='string'||!data.csrf)return 'off';
  const known=list=>(Array.isArray(list)?list:[]).filter(item=>typeof item?.label==='string'&&Object.hasOwn(PLATFORMS,item?.platform));
- csrf=data.csrf;account={signedIn:Boolean(data.signedIn),email:data.account?.email||null,registration:Boolean(data.registration),emailCodes:Boolean(data.emailCodes),
+ csrf=data.csrf;account={signedIn:Boolean(data.signedIn),email:data.account?.email||null,registration:Boolean(data.registration),emailCodes:Boolean(data.emailCodes),notice:data.notice===true,
   providers:(Array.isArray(data.providers)?data.providers:[]).filter(id=>Object.hasOwn(PLATFORMS,id)),identities:known(data.account?.identities)};return 'ready';
 }
 const send=(route,body)=>fetch(BASE+route,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'application/json','x-rssd-csrf':csrf},body:JSON.stringify(body||{})});
@@ -112,11 +118,11 @@ function signedOut(message,kind='notice'){
  const draw=(mode,message,kind='notice')=>{
   const link=(text,next)=>el('button',{type:'button',class:'link',text,onclick:()=>draw(next)});
   const chosen={
-   signIn:{title:'登录',action:'登录',fields:[EMAIL,['密码',{type:'password',name:'password',autocomplete:'current-password',maxlength:'200'}],agreement()],run:v=>post('sign-in',{email:v.email,password:v.password}).then(()=>render())},
+   signIn:{title:'登录',action:'登录',fields:[EMAIL,['密码',{type:'password',name:'password',autocomplete:'current-password',maxlength:'200'}],agreement()],run:v=>post('sign-in',{email:v.email,password:v.password,...agreed(v.agreed)}).then(()=>render())},
    register:account.emailCodes
     ?{title:'注册',action:'注册并登录',hint:'先给邮箱寄一个六位验证码，填好后再设密码。',fields:[EMAIL,emailCode('register'),newPassword('密码（至少 8 个字符）'),agreement()],
-      run:v=>post('register',{email:v.email,code:v.code.trim(),password:v.password}).then(()=>render())}
-    :{title:'注册',action:'注册并登录',hint:'邮箱只用来登录，本站不会给它发信，也不验证它。请记好密码。',fields:[EMAIL,newPassword('密码（至少 8 个字符）'),agreement()],run:v=>post('register',{email:v.email,password:v.password}).then(()=>render())},
+      run:v=>post('register',{email:v.email,code:v.code.trim(),password:v.password,...agreed(v.agreed)}).then(()=>render())}
+    :{title:'注册',action:'注册并登录',hint:'邮箱只用来登录，本站不会给它发信，也不验证它。请记好密码。',fields:[EMAIL,newPassword('密码（至少 8 个字符）'),agreement()],run:v=>post('register',{email:v.email,password:v.password,...agreed(v.agreed)}).then(()=>render())},
    // With mailed codes, a forgotten password is reset by mail; the owner's reset code still works.
    mail:{title:'找回密码',action:'设新密码',hint:'给注册时的邮箱寄一个六位验证码，用它设新密码。',fields:[EMAIL,emailCode('reset'),newPassword('新密码（至少 8 个字符）')],
     run:v=>post('password/reset',{email:v.email,code:v.code.trim(),password:v.password}).then(()=>draw('signIn','新密码已设好，请用它登录。'))},

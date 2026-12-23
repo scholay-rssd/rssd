@@ -75,7 +75,7 @@ test('the mock registers, signs in and out, and counts a signed-in visitor again
  };
  const ask=()=>fetch(base+'/api/ai/chat',{method:'POST',headers:headers(),body:JSON.stringify({messages:[{role:'user',content:'问'}]})});
  // The account routes share the visitor cookie and its token with the AI routes.
- assert.deepEqual(await (await call('session')).json(),{csrf:b.session.csrf,signedIn:false,account:null,registration:true,emailCodes:false,providers:[]});
+ assert.deepEqual(await (await call('session')).json(),{csrf:b.session.csrf,signedIn:false,account:null,registration:true,emailCodes:false,providers:[],notice:true});
  assert.equal((await ask()).status,200);await failure(await ask(),'ai_daily_limit');
  await failure(await call('register',{email:'reader',password:'long enough'}),'account_invalid_email');
  await failure(await call('register',{email:'reader@mail.example',password:'short'}),'account_invalid_password');
@@ -93,6 +93,9 @@ test('the mock registers, signs in and out, and counts a signed-in visitor again
  await failure(await call('sign-in',{email:'reader@mail.example',password:'wrong password'}),'account_sign_in_failed');
  await failure(await call('sign-in',{email:'nobody@mail.example',password:'long enough'}),'account_sign_in_failed');
  assert.equal((await call('sign-in',{email:'reader@mail.example',password:'long enough'})).status,201);
+ // The version of the notice a page may send along; one of another form is refused, as at the Center.
+ assert.equal((await call('sign-in',{email:'reader@mail.example',password:'long enough',notice:'2026-12-23'})).status,201);
+ for(const notice of ['','第二版',2,null,'1'.repeat(65)])await failure(await call('sign-in',{email:'reader@mail.example',password:'long enough',notice}),'account_invalid_request');
  // A request that is not from the page is refused.
  await failure(await fetch(base+'/api/account/sign-out',{method:'POST',headers:{...headers(),'x-rssd-csrf':'0'}}),'account_session_required');
 });
@@ -302,6 +305,9 @@ test('with identities the mock signs a visitor in through its own stand-in for t
  const {base,open}=await start(t,{identities:['linuxdo']}),opened=await open(),b=visitor(base,opened),csrf=opened.session.csrf;
  assert.deepEqual((await b.session()).providers,['linuxdo']);
  // The start sends the browser to the consent page with a state, and keeps the state in a short cookie.
+ // A version of the notice may come along; one of another form goes back to the page with the reason.
+ assert.match((await b.get('/api/account/oauth/linuxdo/start?return=%2Faccount%2F&notice=2')).headers.get('location'),/^\/mock\/oauth\/linuxdo\/authorize\?/);
+ assert.equal((await b.get('/api/account/oauth/linuxdo/start?return=%2Faccount%2F&notice=%20')).headers.get('location'),'/account/?account_error=account_invalid_request');
  const started=await b.get('/api/account/oauth/linuxdo/start?return=%2Fapps%2Fdivination%2F%3Ftab%3Dme');
  assert.equal(started.status,302);const consent=new URL(started.headers.get('location'),base);
  assert.equal(consent.pathname,'/mock/oauth/linuxdo/authorize');assert.equal(consent.searchParams.get('redirect_uri'),'/api/account/oauth/linuxdo/callback');

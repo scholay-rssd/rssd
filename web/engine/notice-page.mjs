@@ -18,6 +18,8 @@ markdown.renderer.rules.link_open=(tokens,index,options,env,self)=>{
  return open(tokens,index,options,env,self);
 };
 
+// `version` is the notice's own name for this edition, read from the line under its title:
+// 生效日期：2026-12-23　版本：1 (docs/privacy-notice-template.md). The Center keeps it with a visitor's agreement.
 export async function loadNotice(source,siteId){
  if(!/^[a-z][a-z0-9-]{1,48}$/.test(siteId||''))throw Error('Invalid notice site ID');
  const file=join(source,'sites/notice',siteId+'.md');
@@ -28,7 +30,18 @@ export async function loadNotice(source,siteId){
  }catch(error){if(error.code==='ENOENT')return null;throw error;}
  const title=/^# +(.+)$/m.exec(text)?.[1].trim();
  if(!title||title.length>80||text.length>100000)throw Error('Invalid notice page');
- return {title,markdown:text};
+ const version=/^生效日期：\S+\s+版本：([A-Za-z0-9._-]{1,64})\s*$/m.exec(text)?.[1];
+ if(!version)throw Error('The notice of '+siteId+' states no version: it needs a line like 生效日期：2026-12-23　版本：1');
+ return {title,version,markdown:text};
+}
+
+// The path of the site's notice, where it has one, and its version: what the account page asks a visitor to agree to.
+export async function siteNotice({site,source}){
+ const account=site.services?.account,route=account?.enabled?account.notice:undefined;
+ if(!route)return null;
+ const notice=await loadNotice(source,site.id);
+ if(!notice)throw Error('The site names a notice page and sites/notice/'+site.id+'.md is missing');
+ return {...notice,route};
 }
 
 export function renderNotice(notice,site,route){
@@ -38,11 +51,9 @@ export function renderNotice(notice,site,route){
 // Writes the page where the site has both named a path and written a notice. A site that names a path and
 // has no notice file is refused: its sign-in page would ask for agreement to a page that is not there.
 export async function attachNotice({target,site,source,manifest}){
- const account=site.services?.account,route=account?.enabled?account.notice:undefined;
- if(!route)return manifest;
- const notice=await loadNotice(source,site.id);
- if(!notice)throw Error('The site names a notice page and sites/notice/'+site.id+'.md is missing');
- const folder=route.slice(1),files={[folder+'index.html']:renderNotice(notice,site,route),[folder+'style.css']:await readFile(new URL('../notice/style.css',import.meta.url),'utf8')};
+ const notice=await siteNotice({site,source});
+ if(!notice)return manifest;
+ const {route}=notice,folder=route.slice(1),files={[folder+'index.html']:renderNotice(notice,site,route),[folder+'style.css']:await readFile(new URL('../notice/style.css',import.meta.url),'utf8')};
  await mkdir(join(target,folder),{recursive:true});
  for(const [file,text] of Object.entries(files)){
   let taken=true;try{await access(join(target,file));}catch{taken=false;}

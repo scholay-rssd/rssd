@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {attachNotice,loadNotice} from '../web/engine/notice-page.mjs';
+import {attachNotice,loadNotice,siteNotice} from '../web/engine/notice-page.mjs';
 
 const site=(notice='/privacy/')=>({id:'demo',name:'A & <site>',origin:'https://demo.example',services:{account:{enabled:true,pool:'demo',...(notice?{notice}:{})}}});
 async function folders(text){
@@ -12,7 +12,7 @@ async function folders(text){
  if(text!==undefined)await writeFile(join(source,'sites/notice/demo.md'),text);
  return {source,target};
 }
-const TEXT='# 隐私说明\n\n生效日期：2026-12-23\n\n## 存什么\n\n| 什么时候 | 存什么 |\n| --- | --- |\n| 登录 | 邮箱 |\n\n- 代码在 <https://code.example/repo>\n- [账号页](/account/)\n\n<script>alert(1)</script>\n';
+const TEXT='# 隐私说明\n\n生效日期：2026-12-23　版本：1\n\n## 存什么\n\n| 什么时候 | 存什么 |\n| --- | --- |\n| 登录 | 邮箱 |\n\n- 代码在 <https://code.example/repo>\n- [账号页](/account/)\n\n<script>alert(1)</script>\n';
 
 test('a site that names a notice page gets it at that path, as written',async()=>{
  const {source,target}=await folders(TEXT),manifest={hashes:{}};
@@ -38,6 +38,23 @@ test('no path, no page; a path without a notice, or one that is already a page, 
  await mkdir(join(target,'news'),{recursive:true});await writeFile(join(target,'news/index.html'),'x');
  await assert.rejects(attachNotice({target,site:site('/news/'),source,manifest:{hashes:{}}}),/would replace news\/index\.html/);
  assert.equal(await readFile(join(target,'news/index.html'),'utf8'),'x');
+});
+
+test('a notice states its version, which the sign-in page sends with an agreement',async()=>{
+ const {source}=await folders(TEXT),{route,version,title}=await siteNotice({site:site(),source});
+ assert.deepEqual({route,version,title},{route:'/privacy/',version:'1',title:'隐私说明'});
+ for(const [line,expected] of [['生效日期：2027-01-05　版本：2027-01-05','2027-01-05'],['生效日期：2027-01-05 版本：1.2-b_3 ','1.2-b_3']]){
+  const other=await folders(TEXT.replace('生效日期：2026-12-23　版本：1',line)+'\n浏览器版本：99\n');
+  assert.equal((await loadNotice(other.source,'demo')).version,expected);
+ }
+ // Without one, or with one the Center would refuse, the site is not built: its agreements could not be told apart.
+ for(const line of ['生效日期：2026-12-23','生效日期：2026-12-23　版本：','生效日期：2026-12-23　版本：第二版','生效日期：2026-12-23　版本：'+'1'.repeat(65),'版本：1']){
+  const other=await folders(TEXT.replace('生效日期：2026-12-23　版本：1',line));
+  await assert.rejects(loadNotice(other.source,'demo'),/The notice of demo states no version/,line);
+ }
+ // A site that asks for no agreement has nothing to read.
+ assert.equal(await siteNotice({site:site(null),source}),null);
+ assert.equal(await siteNotice({site:{...site(),services:{account:{enabled:false,pool:'demo',notice:'/privacy/'}}},source}),null);
 });
 
 test('a notice needs a title, and is never read through a link',async()=>{
