@@ -17,8 +17,11 @@ export function validateSiteServices(value){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('站点服务配置无效');
  for(const [name,service] of Object.entries(value)){
   if(!SITE_SERVICES.includes(name)||!service||typeof service!=='object'||Array.isArray(service)||typeof service.enabled!=='boolean')throw Error('站点服务配置无效');
-  const allowed=name==='account'?['enabled','pool']:['enabled'];
+  // notice: the site's own page that says what it keeps of a signed-in user. With it set, the account page
+  // lets nobody sign in or register without ticking that they agree to it.
+  const allowed=name==='account'?['enabled','pool','notice']:['enabled'];
   if(Object.keys(service).some(key=>!allowed.includes(key)))throw Error('站点服务配置无效');
+  if(service.notice!==undefined&&(typeof service.notice!=='string'||service.notice.length>200||!/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(service.notice)||service.notice.startsWith('/account/')))throw Error('隐私说明须是本站的一个页面路径，以 / 开头和结尾');
   if(name==='account'&&(service.enabled?!id.test(service.pool||''):service.pool!==undefined&&!id.test(service.pool)))throw Error('通行证服务须指明用户池');
  }
  if(value.storage?.enabled&&!value.account?.enabled)throw Error('存储服务须同时开启通行证服务');
