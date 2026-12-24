@@ -20,8 +20,8 @@ export async function packageReceiver(target){
  await mkdir(target,{recursive:true});await packageWebEngine(target,{academic:true});
  const copy=async name=>{if(!/^(receiver|contracts|scripts|admin|web|sites)(?:\/|$)/.test(name)||name.includes('..')||name.includes('/homepage/'))throw Error('Unexpected runtime input: '+name);await mkdir(dirname(join(target,name)),{recursive:true});await cp(join(root,name),join(target,name),{recursive:true});};
  for(const name of ['receiver','contracts','sites/profiles.json','sites/site-theme.css','sites/site-calendar.js','sites/branding','sites/organization','sites/about','sites/language'])await copy(name);
- // Notices came later than the other site folders: a checkout of the sites repository from before them has none.
- try{await access(join(root,'sites/notice'));await copy('sites/notice');}catch(error){if(error.code!=='ENOENT')throw error;}
+ // Notices and terms came later than the other site folders: a checkout of the sites repository from before them has none.
+ for(const name of ['sites/notice','sites/terms'])try{await access(join(root,name));await copy(name);}catch(error){if(error.code!=='ENOENT')throw error;}
  // Follow only literal relative module imports. Content seeds, editorial sources,
  // Next homepage projects, private configuration and repository metadata are never inputs.
  const checked=new Set();

@@ -20,13 +20,13 @@ export async function attachAccount({target,site,manifest,noticeVersion='',engli
  const read=name=>readFile(new URL('../account/'+name,import.meta.url),'utf8');
  const accent=/^#[0-9a-fA-F]{3,8}$/.test(site.accent||'')?site.accent:'';
  // The site's notice page (contracts/site-services.mjs). With one, nobody signs in or registers without agreeing to it,
- // and the page tells the Center which version they agreed to. `agreement` and `improve` are the site's own words for
- // that box and for the switch of a signed-in visitor.
- const {notice='',agreement='',improve='',english}=site.services.account;
+ // and to the site's terms where it has them, and the page tells the Center which version they agreed to. `agreement` and
+ // `improve` are the site's own words for that box and for the switch of a signed-in visitor.
+ const {notice='',terms='',agreement='',improve='',english}=site.services.account;
  // With `english`, the page's script speaks English to a browser whose language is not Chinese, and this is what it then says
  // of the site. What the script cannot say, that the page needs it, stands there in both languages.
  const inEnglish=english&&JSON.stringify({site:englishName,home:Object.hasOwn(manifest.hashes,'en/index.html')?'/en/':'/',...english});
- const data=[['site-name',site.name],['accent',accent],['notice',notice],['notice-version',notice&&noticeVersion],['agreement',notice&&agreement],['improve',improve],['english',inEnglish]]
+ const data=[['site-name',site.name],['accent',accent],['terms',notice&&terms],['notice',notice],['notice-version',notice&&noticeVersion],['agreement',notice&&agreement],['improve',improve],['english',inEnglish]]
   .filter(([,value])=>value).map(([name,value])=>` data-${name}="${esc(value)}"`).join('');
  const page=(title,route)=>template
   .replace(/<title>[^<]*<\/title>/,()=>`<title>${esc(title+' · '+site.name)}</title><link rel="canonical" href="${esc(site.origin+route)}">`)

@@ -20,6 +20,10 @@ test('a site switches each service on by itself',()=>{
  validateSiteServices({account:{enabled:true,pool:'xishu',notice:'/privacy/'}});validateSiteServices({account:{enabled:true,pool:'xishu',notice:'/about/privacy-notice/'}});
  for(const notice of ['privacy','/privacy','https://elsewhere.example/privacy/','//elsewhere.example/','/a b/','/account/privacy/','',1])
   assert.throws(()=>validateSiteServices({account:{enabled:true,pool:'xishu',notice}}),/隐私说明/);
+ // Its terms are another such page, beside the notice.
+ const terms=(terms,notice='/privacy/')=>()=>validateSiteServices({account:{enabled:true,pool:'xishu',...(notice?{notice}:{}),terms}});
+ terms('/terms/')();for(const path of ['terms','/terms','https://elsewhere.example/terms/','//elsewhere.example/','/account/terms/','',1])assert.throws(terms(path),/用户协议须是本站的一个页面路径/,String(path));
+ assert.throws(terms('/terms/',null),/一起设/);assert.throws(terms('/privacy/'),/各有各的路径/);assert.throws(()=>validateSiteServices({ai:{enabled:true,terms:'/terms/'}}),/站点服务配置无效/);
 });
 
 test('a site puts its own words on the account page, one line each',()=>{

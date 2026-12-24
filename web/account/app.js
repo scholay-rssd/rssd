@@ -44,15 +44,19 @@ const accountName=()=>account.email||account.identities.map(identityName).join(t
 // The start of a platform sign-in, coming back to this page as it is now.
 const startAddress=(id,ticked)=>BASE+'oauth/'+id+'/start?return='+encodeURIComponent(location.pathname+location.search)+(agreed(ticked).notice?'&notice='+VERSION:'');
 // The site's notice page, where it has one: signing in and registering then need the box ticked.
-const NOTICE=/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(document.body.dataset.notice||'')?document.body.dataset.notice:'';
-// The version that page states of itself. The Center is told it with the sign-in, only when the box was ticked for it,
+const ownPage=path=>/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(path||'')?path:'';
+const NOTICE=ownPage(document.body.dataset.notice);
+// Its page with the terms of an account, where it has one. The same box covers both.
+const TERMS=NOTICE&&ownPage(document.body.dataset.terms);
+// The version those pages state of themselves. The Center is told it with the sign-in, only when the box was ticked for it,
 // and only if its session says it takes one: a Center that does not know the field refuses the whole sign-in.
 const VERSION=/^[A-Za-z0-9._-]{1,64}$/.test(document.body.dataset.noticeVersion||'')?document.body.dataset.noticeVersion:'';
 const agreed=ticked=>NOTICE&&VERSION&&account.notice&&ticked?{notice:VERSION}:{};
 // One box and never ticked beforehand. The site may add a few words of its own, such as who processes what is sent to its AI.
 const AGREEMENT=(ENGLISH||document.body.dataset).agreement||'';
+const beside=(href,text)=>el('a',{href,target:'_blank',rel:'noopener',text});
 const agreement=()=>NOTICE&&el('label',{class:'agree'},el('input',{required:true,type:'checkbox',name:'agreed',value:'yes'}),
- el('span',{text:t('我已阅读并同意','I have read and agree to the ')},el('a',{href:NOTICE,target:'_blank',rel:'noopener',text:t('《隐私说明》','Privacy Notice')}),AGREEMENT&&t('，',', and ')+AGREEMENT,ENGLISH&&'.'));
+ el('span',{text:t('我已阅读并同意','I have read and agree to the ')},TERMS&&beside(TERMS,t('《用户协议》','Terms of Service')),TERMS&&t('和',' and the '),beside(NOTICE,t('《隐私说明》','Privacy Notice')),AGREEMENT&&t('，',', and ')+AGREEMENT,ENGLISH&&'.'));
 // What the site calls its switch for improving its AI; without it the page has none.
 const IMPROVE=(ENGLISH||document.body.dataset).improve||'';
 // A platform sign-in starts with a link, so the box is checked here: unticked, the link asks for it and goes nowhere.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {attachNotice,loadNotice,siteNotice} from '../web/engine/notice-page.mjs';
+import {attachNotice,agreedVersion,loadNotice,siteNotice} from '../web/engine/notice-page.mjs';
 
 const site=(notice='/privacy/')=>({id:'demo',name:'A & <site>',origin:'https://demo.example',services:{account:{enabled:true,pool:'demo',...(notice?{notice}:{})}}});
 async function folders(text){
@@ -65,4 +65,34 @@ test('a notice needs a title, and is never read through a link',async()=>{
  await assert.rejects(loadNotice(linked.source,'demo'),/symlink/);
  await assert.rejects(loadNotice(linked.source,'../demo'),/Invalid notice site ID/);
  assert.equal(await loadNotice(untitled.source,'other'),null);
+});
+
+const TERMS='# 用户协议\n\n生效日期：2027-01-05　版本：1\n\n我们存什么，看[《隐私说明》](/privacy/)。\n';
+const withTerms=(terms='/terms/',notice='/privacy/')=>({...site(notice),services:{account:{enabled:true,pool:'demo',...(notice?{notice}:{}),terms}}});
+async function both(notice=TEXT,terms=TERMS){
+ const made=await folders(notice);await mkdir(join(made.source,'sites/terms'),{recursive:true});
+ if(terms)await writeFile(join(made.source,'sites/terms/demo.md'),terms);
+ return made;
+}
+test('a site with terms has them as a page of the same kind, and one version names both',async()=>{
+ const {source,target}=await both(),manifest={hashes:{}};
+ await attachNotice({target,site:withTerms(),source,manifest});
+ const terms=await readFile(join(target,'terms/index.html'),'utf8');
+ assert.match(terms,/<title>用户协议 · A &amp; &lt;site&gt;<\/title><link rel="canonical" href="https:\/\/demo\.example\/terms\/">/);assert.match(terms,/<a href="\/privacy\/">《隐私说明》<\/a>/);
+ assert.match(terms,/<link rel="stylesheet" href="\/terms\/style\.css">/);assert.match(await readFile(join(target,'privacy/index.html'),'utf8'),/<h1>隐私说明<\/h1>/);
+ assert.deepEqual(Object.keys(manifest.hashes).sort(),['privacy/index.html','privacy/style.css','terms/index.html','terms/style.css']);
+ assert.deepEqual([manifest.notice,manifest.terms],[{version:1,route:'/privacy/'},{version:1,route:'/terms/'}]);
+ // The Center takes one version with an agreement: a new edition of either page makes a new one.
+ assert.equal(await agreedVersion({site:withTerms(),source}),'1_1');assert.equal(await agreedVersion({site:site(),source}),'1');assert.equal(await agreedVersion({site:site(null),source}),'');
+ const newer=await both(TEXT.replace('版本：1','版本：3'),TERMS.replace('版本：1','版本：2'));assert.equal(await agreedVersion({site:withTerms(),source:newer.source}),'3_2');
+ const long=await both(TEXT.replace('版本：1','版本：'+'1'.repeat(40)),TERMS.replace('版本：1','版本：'+'2'.repeat(40)));await assert.rejects(agreedVersion({site:withTerms(),source:long.source}),/too long together/);
+});
+
+test('terms that are not written, or say no version, are refused like a notice',async()=>{
+ const {source,target}=await both(TEXT,null);
+ await assert.rejects(attachNotice({target,site:withTerms(),source,manifest:{hashes:{}}}),/sites\/terms\/demo\.md is missing/);
+ const silent=await both(TEXT,'# 用户协议\n');await assert.rejects(agreedVersion({site:withTerms(),source:silent.source}),/The terms of demo states no version/);
+ // A site that has the file and names no path has no such page.
+ const unnamed=await both(),manifest={hashes:{}};await attachNotice({target:unnamed.target,site:site(),source:unnamed.source,manifest});
+ assert.deepEqual(Object.keys(manifest.hashes).sort(),['privacy/index.html','privacy/style.css']);assert.equal('terms' in manifest,false);
 });
