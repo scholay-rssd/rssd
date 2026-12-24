@@ -32,6 +32,7 @@
 
 放在登录或注册那一步，不预先勾上，不勾不能登录。只放这一个勾：其余的事写在说明里，能关的在账号页关。
 引擎的登录页从站点配置读这句话：`services.account.notice` 是说明页的路径，`services.account.agreement` 是逗号后面的半句。
+有《用户协议》的站点再设 `services.account.terms`，勾里就写"《用户协议》和《隐私说明》"，见 `docs/app-sites.md`。
 登录页要有英文的站点，再设 `services.account.english`（见 `docs/app-sites.md` 的"引擎的账号页"），说明的英文写在同一页里、中文下面。
 从第三方平台进入、没有本站登录页的应用，在第一次打开时问一次。不登录也能用 AI 的输入框，旁边写一行"使用即表示同意《隐私说明》"。
 

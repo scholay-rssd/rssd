@@ -521,6 +521,10 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
 - 回到客户端的地址带着登录码，页面上不显示它，"点这里回到应用"也只是按钮，不是链接：免得有人被哄着把它复制给别人。
 - **登录时的勾。** 站点配置里有 `services.account.notice` 时，登录和注册有一个不预先勾上的勾："我已阅读并同意《隐私说明》"。
   `services.account.agreement` 是它的后半句，例如内容交给谁处理；没设就没有后半句。
+- **用户协议。** 站点还可以有一页《用户协议》：正文写在 `sites/terms/<站点>.md`，路径设在 `services.account.terms`。
+  它和《隐私说明》的写法、版本行都一样，勾还是一个，变成"我已阅读并同意《用户协议》和《隐私说明》"。
+  告诉 Center 的版本号把两份连在一起，例如 `2_1` 是说明第 2 版、协议第 1 版；哪一份换了版本，都算新的一版。
+  给注册用户提供 AI 对话的站点要有这一页，法规要求和注册用户签服务协议，并在里面写明 AI 内容怎么标识。
 - **改进开关。** `services.account.improve` 是它的名字，例如"帮助改进某某 AI"。设了它，登录后就多一栏，默认开着，
   下面写着"关掉后，对话只为安全审核保留 30 天"。所以只有打开了 `keepSignedIn` 和合规记录的站点才设。
 - **英文。** 站点配置里有 `services.account.english` 时，浏览器的语言不是中文的，两页都显示英文；没有这一项的站点一直是中文。
@@ -531,12 +535,12 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
     "improve": "Help improve Example AI", "clients": {"example-app": "Example"}}
   ```
 
-  - `agreement` 接在 "I have read and agree to the Privacy Notice, and" 后面，句末不加句号；它和 `improve` 都要中英文一起设。
+  - `agreement` 接在 "I have read and agree to the Privacy Notice, and" 后面（有协议的站点前面多 "the Terms of Service and"），句末不加句号；它和 `improve` 都要中英文一起设。
   - `clients` 是客户端的英文名，按 Center 里登记的客户端标识填。Center 里每个客户端只有一个名字，不填就显示那个名字。
   - 站名取自 `sites/language/<站点>.json`，和站点的英文页同一个；"Home" 在有英文首页的站点指向 `/en/`。
   - Center 拒绝时说的是中文，英文页按错误代码换成自己的话。Center 新加一种错误，要在 `REFUSALS` 里补一句，没补的显示笼统的一句。
   - 验证码邮件由 Center 寄，只有中文。《隐私说明》只有一页，英文写在同一页里。
-- 站点服务器上的 receiver 要先换成认得 `agreement`、`improve` 和 `english` 的版本，再改站点配置；反过来，站点构建会报错。
+- 站点服务器上的 receiver 要先换成认得 `terms`、`agreement`、`improve` 和 `english` 的版本，再改站点配置；反过来，站点构建会报错。
 - **站点服务器要先放行这四个文件**，再在站点配置里打开通行证：发布后的线上校验会逐个读取发布清单里的文件，
   读不到就判发布失败。同一个片段里还要有 `/api/account/*` 的转发。`scripts/configure-site-router.py`
   现在不会生成这些，和 AI 的转发一样是手工片段。
@@ -545,7 +549,7 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
   发送按钮寄出后等 60 秒才能再用（Center 对同一邮箱一分钟只寄一次）。
 
 本地可以直接看这两页：假服务加 `--account-pages`，就在 `/account/` 和 `/account/authorize/` 提供它们（再加 `--email-codes` 看验证码的流程，
-用 `--notice`、`--agreement`、`--improve`、`--english` 填站点配置里的那四项），配上 `--client` 可以在浏览器里把客户端登录从头走到尾。
+用 `--notice`、`--terms`、`--agreement`、`--improve`、`--english` 填站点配置里的那几项），配上 `--client` 可以在浏览器里把客户端登录从头走到尾。
 
 还没做：输入法自己的联网部分（在它的仓库里）、命理 iOS 应用的接入。
 iOS 应用的页面不是从站点域名加载的，浏览器会按跨域处理它对 `/api/` 的请求；它要么走原生的网络请求，

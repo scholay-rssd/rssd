@@ -22,6 +22,7 @@ export function validateSiteServices(value){
   if(!SITE_SERVICES.includes(name)||!service||typeof service!=='object'||Array.isArray(service)||typeof service.enabled!=='boolean')throw Error('站点服务配置无效');
   // notice: the site's own page that says what it keeps of a signed-in user. With it set, the account page
   // lets nobody sign in or register without ticking that they agree to it.
+  // terms: the site's own page with the terms of its accounts, where it has them; the same box then names both pages.
   // agreement: what else that box says, after the notice's name, in the site's own words; who processes what is sent
   // to its AI, for one. improve: what the account page calls its switch for improving the site's AI; without it the page
   // has no switch. Set it only where the Center keeps signed-in users' conversations for that and keeps compliance
@@ -29,9 +30,11 @@ export function validateSiteServices(value){
   // english: the page speaks English to a browser whose language is not Chinese, with these for the site's own words
   // (agreement: how the sentence goes on after "I have read and agree to the Privacy Notice, and"). clients: what an
   // application is called in English, by its id at the Center, which has one name for each. {} where there is nothing to say.
-  const allowed=name==='account'?['enabled','pool','notice','agreement','improve','english']:['enabled'];
+  const allowed=name==='account'?['enabled','pool','notice','terms','agreement','improve','english']:['enabled'];
   if(Object.keys(service).some(key=>!allowed.includes(key)))throw Error('站点服务配置无效');
-  if(service.notice!==undefined&&(typeof service.notice!=='string'||service.notice.length>200||!/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(service.notice)||service.notice.startsWith('/account/')))throw Error('隐私说明须是本站的一个页面路径，以 / 开头和结尾');
+  for(const [key,called] of [['notice','隐私说明'],['terms','用户协议']])
+   if(service[key]!==undefined&&(typeof service[key]!=='string'||service[key].length>200||!/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(service[key])||service[key].startsWith('/account/')))throw Error(called+'须是本站的一个页面路径，以 / 开头和结尾');
+  if(service.terms!==undefined&&(!service.notice||service.terms===service.notice))throw Error('用户协议须和隐私说明一起设，各有各的路径');
   for(const [key,most] of Object.entries(WORDS))if(service[key]!==undefined&&!oneLine(service[key],most))throw Error('账号页的文字须是一行，不超过 '+most+' 字');
   if(service.agreement!==undefined&&!service.notice)throw Error('账号页的勾选文字须和隐私说明一起设');
   if(service.english!==undefined){

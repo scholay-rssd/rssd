@@ -44,6 +44,10 @@ test('a site with the account service gets its account pages, and only such a si
  for(const file of ['account/index.html','account/authorize/index.html'])assert.match(await readFile(join(target,file),'utf8'),/ data-notice="\/privacy\/" data-notice-version="2">/);
  await attachAccount({target,site,manifest:{hashes:{}},noticeVersion:'2'});
  assert.doesNotMatch(await readFile(join(target,'account/index.html'),'utf8'),/data-notice/);
+ // Terms stand on both pages beside the notice, and nowhere without one.
+ await attachAccount({target,site:{...site,services:{...site.services,account:{...site.services.account,notice:'/privacy/',terms:'/terms/'}}},manifest:{hashes:{}},noticeVersion:'2_1'});
+ for(const file of ['account/index.html','account/authorize/index.html'])assert.match(await readFile(join(target,file),'utf8'),/ data-terms="\/terms\/" data-notice="\/privacy\/" data-notice-version="2_1">/);
+ await attachAccount({target,site:{...site,services:{...site.services,account:{...site.services.account,terms:'/terms/'}}},manifest:{hashes:{}}});assert.doesNotMatch(await readFile(join(target,'account/index.html'),'utf8'),/data-terms/);
  // The site's own words are on both pages, as text. What the box says besides is nothing without the notice it is about.
  const words={agreement:'发给 "A" 的内容会交给 <B> 处理',improve:'帮助改进 "A"'},withWords=more=>({...site,services:{...site.services,account:{...site.services.account,...words,...more}}});
  await attachAccount({target,site:withWords({notice:'/privacy/'}),manifest:{hashes:{}},noticeVersion:'2'});
@@ -407,6 +411,12 @@ test('the box says what the site adds, stands once and is not ticked beforehand'
   assert.doesNotMatch(page.view.textContent,/帮助改进/);
   page=await run(asks);assert.equal(agree(page),'我已阅读并同意《隐私说明》');
   page=await run({...asks,notice:undefined,agreement:'发给犀术 AI 的内容会交给阿里云处理'});assert.deepEqual(boxes(page),[]);assert.doesNotMatch(page.view.textContent,/阿里云/);
+  // With terms, the same one box covers both pages. Terms alone are nothing to agree to here.
+  page=await run({...asks,terms:'/terms/',agreement:'发给犀术 AI 的内容会交给阿里云处理'});
+  assert.equal(agree(page),'我已阅读并同意《用户协议》和《隐私说明》，发给犀术 AI 的内容会交给阿里云处理');assert.equal(boxes(page).length,1);
+  assert.equal(page.link('《用户协议》').attributes.href,'/terms/');assert.equal(page.link('《用户协议》').attributes.target,'_blank');assert.equal(page.link('《隐私说明》').attributes.href,'/privacy/');
+  page=await run({...asks,terms:'/terms/',notice:undefined});assert.deepEqual(boxes(page),[]);assert.doesNotMatch(page.view.textContent,/用户协议/);
+  page=await run({...asks,terms:'//elsewhere.example/'});assert.equal(agree(page),'我已阅读并同意《隐私说明》');
  }
 });
 
@@ -517,6 +527,8 @@ test('the page is in English for a browser whose language is not Chinese, on a s
   assert.equal(page.home.textContent,'← Home');assert.equal(page.home.attributes.href,'/en/');
   assert.equal(page.view.find(node=>node.className==='agree').textContent,'I have read and agree to the Privacy Notice, and what I send to Demo AI will be passed to Example Cloud for processing.');
   assert.equal(page.link('Privacy Notice').attributes.href,'/privacy/');
+  const terms=await run({...asks,terms:'/terms/',english,language});assert.equal(terms.link('Terms of Service').attributes.href,'/terms/');
+  assert.equal(terms.view.find(node=>node.className==='agree').textContent,'I have read and agree to the Terms of Service and the Privacy Notice, and what I send to Demo AI will be passed to Example Cloud for processing.');
  }
  // In Chinese, for a browser that does not say what its language is, and everywhere on a site without the English: nothing is touched.
  for(const [language,own] of [...['zh','zh-CN','zh-Hant-HK','ZH-TW','zh_CN','yue-Hant-HK','',undefined].map(language=>[language,english]),['en-US',undefined]]){
