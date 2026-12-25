@@ -117,3 +117,16 @@ test('production turn submits matching media manifests for both locales from reu
  for(const packet of packets){assert.equal(packet.editions[0].media.length,2);p.edition(packet.editions[0]);}
  assert.deepEqual(packets[1].editions[0].media.map(item=>item.id).sort(),packets[0].editions[0].media.map(item=>item.id).sort());
 });
+
+test('a translation leaves the source address and editor record behind; an update keeps them',()=>{
+ const origin='https://center.example',metadata={category:'daily-cat',publication:{path:'/news/a-cat/'},editorial:{articleId:'a-cat'}};
+ const payload={...notebookEdition({notebook:notebookWithImages('中文标题',[]),summary:'摘要'},{locale:'zh-CN'})};
+ const source={locale:'zh-CN',revision:1,payload:{...payload,locale:'zh-CN',metadata:{...payload.metadata,...metadata}}};
+ const write=(locale,from)=>notebookEdition({notebook:notebookWithImages('A title',[]),summary:'Summary'},{locale,source:from,origin}).metadata;
+ for(const from of [source,{payload:source.payload}]){
+  const english=write('en',from);
+  assert.equal(english.publication,undefined);assert.equal(english.editorial,undefined);assert.equal(english.category,'daily-cat');
+ }
+ const update=write('zh-CN',source);
+ assert.deepEqual(update.publication,metadata.publication);assert.deepEqual(update.editorial,metadata.editorial);
+});

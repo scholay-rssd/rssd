@@ -22,7 +22,7 @@ function legacySections(baseline,site){
 
 export class ReceiverStore {
   constructor(file,site) {
-    this.site=site;this.legacySections=new Map();mkdirSync(dirname(file),{recursive:true});this.db=new DatabaseSync(file);
+    this.site=site;this.legacySections=new Map();this.legacyKeys=new Set();mkdirSync(dirname(file),{recursive:true});this.db=new DatabaseSync(file);
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY, hash TEXT NOT NULL, work_key TEXT NOT NULL, revision INTEGER NOT NULL,
         payload TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'queued', error TEXT, receipt TEXT, created INTEGER NOT NULL);
@@ -61,7 +61,11 @@ export class ReceiverStore {
       if(legacy)this.db.prepare('UPDATE heads SET revision=?,operation=?,content_hash=? WHERE work_key=?').run(item.revision,item.deleted?'delete':'publish',item.contentHash||null,key);
     }
     this.db.prepare("INSERT INTO state VALUES('legacyIdentityHash',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(identityHash);
-  });this.legacySections=legacySections(baseline,this.site);return result;}
+  });this.legacySections=legacySections(baseline,this.site);this.legacyKeys=new Set(Object.keys(baseline.rssdIdentity||{}));return result;}
+  /** Whether an identity has only ever failed to build: no address of it was ever public. A legacy page was. */
+  neverPublic(key){return !this.legacyKeys.has(key)&&!this.db.prepare('SELECT 1 FROM published WHERE work_key=?').get(key)
+    &&Boolean(this.db.prepare("SELECT 1 FROM requests WHERE work_key=? AND state='failed'").get(key))
+    &&!this.db.prepare("SELECT 1 FROM requests WHERE work_key=? AND state<>'failed'").get(key);}
   status(){return {siteId:this.site.id,workspaceId:this.site.spaceId,requests:this.db.prepare('SELECT state,count(*) AS count FROM requests GROUP BY state').all(),publications:this.db.prepare("SELECT count(*) AS count FROM published WHERE coalesce(json_extract(payload,'$.operation'),'publish') IN ('publish','restore','cards')").get().count,tombstones:this.db.prepare("SELECT count(*) AS count FROM published WHERE json_extract(payload,'$.operation') IN ('withdraw','delete')").get().count,legacyIdentityHash:this.db.prepare("SELECT value FROM state WHERE key='legacyIdentityHash'").get()?.value||null};}
   head(workId,locale){p.id(workId);p.locale(locale);const row=this.db.prepare('SELECT * FROM heads WHERE work_key=?').get(contentKey({workId,locale}));if(!row)p.fail('Publication identity not found',404,'not_found');const request=this.db.prepare('SELECT state FROM requests WHERE id=?').get(row.request_id);return {siteId:this.site.id,workspaceId:this.site.spaceId,workId,locale,revision:row.revision,operationSequence:row.operation_sequence,operation:row.operation,route:row.route,contentHash:row.content_hash,requestId:row.request_id,state:request?.state||'legacy'};}
   transaction(fn){this.db.exec('BEGIN IMMEDIATE');try{const result=fn();this.db.exec('COMMIT');return result;}catch(error){this.db.exec('ROLLBACK');throw error;}}
@@ -103,11 +107,12 @@ export class ReceiverStore {
         }
       }
       if(value.operationSequence!==undefined&&value.operationSequence!==sequence)p.fail('Action sequence is stale or has a gap',409,'action_conflict');
-      if(head&&head.route!==value.route)p.fail('Published identity must retain its route',409,'route_conflict');
+      // A first submission refused for its address (a translation with the Chinese one) may come again with another.
+      if(head&&head.route!==value.route&&!(action==='publish'&&this.neverPublic(key)))p.fail('Published identity must retain its route',409,'route_conflict');
       const occupied=this.db.prepare('SELECT work_key FROM heads WHERE route=?').get(value.route);
       if(occupied&&occupied.work_key!==key)p.fail('Public route belongs to another work',409,'route_conflict');
       this.db.prepare('INSERT INTO requests(id,hash,work_key,revision,payload,created,operation_sequence) VALUES(?,?,?,?,?,?,?)').run(value.requestId,hash,key,value.revision,JSON.stringify(value),Date.now(),sequence);
-      this.db.prepare('INSERT INTO heads(work_key,revision,route,request_id,operation_sequence,operation,content_hash,content_fingerprint) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(work_key) DO UPDATE SET revision=excluded.revision,request_id=excluded.request_id,operation_sequence=excluded.operation_sequence,operation=excluded.operation,content_hash=excluded.content_hash,content_fingerprint=excluded.content_fingerprint').run(key,value.revision,value.route,value.requestId,sequence,action,value.contentHash,visible(value)?p.hash([value.content,value.assets||[]]):head?.content_fingerprint||null);
+      this.db.prepare('INSERT INTO heads(work_key,revision,route,request_id,operation_sequence,operation,content_hash,content_fingerprint) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(work_key) DO UPDATE SET revision=excluded.revision,route=excluded.route,request_id=excluded.request_id,operation_sequence=excluded.operation_sequence,operation=excluded.operation,content_hash=excluded.content_hash,content_fingerprint=excluded.content_fingerprint').run(key,value.revision,value.route,value.requestId,sequence,action,value.contentHash,visible(value)?p.hash([value.content,value.assets||[]]):head?.content_fingerprint||null);
       return this.receipt(value.requestId);
     });
   }

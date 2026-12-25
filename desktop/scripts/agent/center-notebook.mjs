@@ -44,6 +44,10 @@ export function notebookEdition(result,{source,signature,topicSignature=null,sec
  const {record:unusedModelRecord,...resultMetadata}=result.metadata&&typeof result.metadata==='object'?result.metadata:{};
  if(!recordKind&&!source&&n.kind!=='article')throw Error('本栏目只接受普通文章（kind=article），智能体返回了 '+n.kind+'；输出已保留');
  const metadata={...source?.payload?.metadata,...resultMetadata,notebook:n,notebookBodyHash:createHash('sha256').update(bodyMarkdown).digest('hex')};
+ // The public address and the editor record belong to the source's own language: an English edition with a copied
+ // Chinese address is refused by the site. Without them the site gives the translation its own address.
+ const sourceLocale=source?.locale||source?.payload?.locale;
+ if(sourceLocale&&locale&&sourceLocale!==locale){delete metadata.publication;delete metadata.editorial;}
  if(recordKind)metadata.record=centerRecord(recordKind,n,{bodyMarkdown,workspaceId,recordId});
  // A translation or an update keeps its source's record; its own body must still hold the record's sections.
  else if(source&&metadata.record)checkRecordEdition(metadata.record,{title:n.title,bodyMarkdown,locale});
