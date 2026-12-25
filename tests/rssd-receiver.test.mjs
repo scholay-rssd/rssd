@@ -28,6 +28,23 @@ test('old revisions and changed routes cannot replace newer published content',a
   const j2=f.store.claim();f.store.fail(j2.id,'Build failed');assert.equal(f.store.db.prepare('SELECT revision FROM published').get().revision,1);
   assert.equal(f.store.retry(j2.id).state,'queued');
 });
+test('an identity that only ever failed to build may come again with another address',async t=>{
+  const f=await fixture(t),wrong={...packet,route:'/news/example/'};
+  f.store.accept(wrong);
+  assert.throws(()=>f.store.accept({...packet,requestId:'early',revision:2}),{code:'route_conflict'},'the first one may still go live');
+  f.store.fail(f.store.claim().id,'Invalid English article permalink');
+  f.store.accept({...packet,requestId:'fixed',revision:2});
+  assert.equal(f.store.head(packet.workId,'en').route,packet.route);
+  const job=f.store.claim();assert.equal(job.packet.route,packet.route);f.store.finish(job.id,receipt(job));
+  // The address given up is free for the work it belongs to.
+  f.store.accept({...packet,requestId:'chinese',workId:'work-2',locale:'zh-CN',route:'/news/example/',content:{...packet.content,locale:'zh-CN'}});
+  assert.throws(()=>f.store.accept({...packet,requestId:'moved',revision:3,route:'/en/news/moved/'}),{code:'route_conflict'});
+});
+test('a legacy page keeps its address after a failed update',async t=>{
+  const f=await fixture(t);f.store.seedLegacyHeads({rssdIdentity:{[contentKey(packet)]:{documentId:'original',route:packet.route,revision:0}}});
+  f.store.accept(packet);f.store.fail(f.store.claim().id,'Bad image');
+  assert.throws(()=>f.store.accept({...packet,requestId:'moved',revision:2,route:'/en/news/moved/'}),{code:'route_conflict'});
+});
 test('site isolation, public metadata allowlist and route ownership are enforced',async t=>{
   const f=await fixture(t);assert.throws(()=>f.store.accept({...packet,siteId:'other'}),{status:403});
   assert.deepEqual(publication(packet).content.metadata,{author:'Example'});f.store.accept(packet);
