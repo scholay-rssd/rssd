@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {profiles,validateSite} from '../scripts/site-config.mjs';
-import {validateSiteServices,validateSiteApps,RESERVED_APP_ROUTES} from '../contracts/site-services.mjs';
+import {validateSiteServices,validateSiteApps,validateSitePages,RESERVED_APP_ROUTES} from '../contracts/site-services.mjs';
 
 const base=profiles.find(site=>site.id==='xsiching');
 const site=extra=>validateSite({...base,...extra});
@@ -60,6 +60,28 @@ test('an account page in English says what the Chinese one says',()=>{
  named({ime:'x'.repeat(60)})();named(many(10))();
  // It belongs to the account service alone.
  assert.throws(()=>validateSiteServices({ai:{enabled:true,english:{}}}),/站点服务配置无效/);
+});
+
+test('a site lists its own pages, each with a path, a file and what a link to it says',()=>{
+ const pages=[{path:'/pricing/',source:'pricing',label:'价格',english:'Pricing'},{path:'/about/acceptable-use/',source:'acceptable-use',label:'使用规范'}];
+ const listed=site({pages,footerLinks:true});assert.deepEqual(listed.pages,pages);assert.equal(listed.footerLinks,true);
+ // Neither is there unless the site says so.
+ assert.equal('pages' in site({}),false);assert.equal('footerLinks' in site({}),false);assert.equal(site({footerLinks:false}).footerLinks,false);
+ for(const wrong of ['yes',1,null,{}])assert.throws(()=>site({footerLinks:wrong}),/页脚链接/,JSON.stringify(wrong));
+ const page=pages[0];
+ for(const wrong of [null,{},[],'pricing',[null],[page.path],[{...page,title:'价格'}],Array.from({length:11},(_,index)=>({...page,path:'/p'+index+'/',source:'p'+index}))])assert.throws(()=>validateSitePages(wrong),/站点页面配置无效/,JSON.stringify(wrong));
+ for(const path of ['pricing','/pricing','/','https://elsewhere.example/pricing/','//elsewhere.example/','/a b/','/account/pricing/','',1,undefined])assert.throws(()=>validateSitePages([{...page,path}]),/页面路径/,String(path));
+ for(const source of ['Pricing','../pricing','pricing.md','a/b','p','',1,undefined])assert.throws(()=>validateSitePages([{...page,source}]),/各有各的路径和文件/,String(source));
+ // Two pages never share a path or a file, and none takes the path of the notice or of the terms.
+ assert.throws(()=>validateSitePages([page,{...page,source:'other'}]),/各有各的/);assert.throws(()=>validateSitePages([page,{...page,path:'/other/'}]),/各有各的/);
+ const services={account:{enabled:true,pool:'xishu',notice:'/privacy/',terms:'/terms/'}};
+ for(const path of ['/privacy/','/terms/'])assert.throws(()=>site({services,pages:[{...page,path}]}),/各有各的/,path);
+ site({services,pages});
+ for(const [key,most] of [['label',20],['english',40]]){
+  for(const text of ['',' ',' 前面有空格','两\n行','字'.repeat(most+1),true,null,['字']])assert.throws(()=>validateSitePages([{...page,[key]:text}]),/链接文字/,JSON.stringify([key,text]));
+  validateSitePages([{...page,[key]:'字'.repeat(most)}]);
+ }
+ assert.throws(()=>validateSitePages([{path:page.path,source:page.source}]),/链接文字/);
 });
 
 test('service settings hold switches only',()=>{

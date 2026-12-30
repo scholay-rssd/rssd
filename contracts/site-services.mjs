@@ -53,6 +53,23 @@ export function validateSiteServices(value){
  return value;
 }
 
+// Pages a site writes itself besides its notice and its terms: its prices, what its service may not be used for.
+// Each is sites/pages/<site>/<source>.md, shown at `path` as a notice is (web/engine/notice-page.mjs). Nobody is
+// asked to agree to one, so it states no version. `label` is what a link to it says, `english` the same on an
+// English page. `services` are the site's: a page keeps off the paths of its notice and its terms.
+export function validateSitePages(value,{services}={}){
+ if(!Array.isArray(value)||!value.length||value.length>10)throw Error('站点页面配置无效');
+ const account=services?.account,paths=new Set([account?.notice,account?.terms].filter(Boolean)),sources=new Set();
+ for(const page of value){
+  if(!page||typeof page!=='object'||Array.isArray(page)||Object.keys(page).some(key=>!['path','source','label','english'].includes(key)))throw Error('站点页面配置无效');
+  if(typeof page.path!=='string'||page.path.length>200||!/^\/(?:[A-Za-z0-9._~-]+\/)+$/.test(page.path)||page.path.startsWith('/account/'))throw Error('站点页面须是本站的一个页面路径，以 / 开头和结尾');
+  if(paths.has(page.path)||!id.test(page.source||'')||sources.has(page.source))throw Error('站点页面各有各的路径和文件');
+  paths.add(page.path);sources.add(page.source);
+  if(!oneLine(page.label,20)||page.english!==undefined&&!oneLine(page.english,40))throw Error('站点页面的链接文字须是一行，中文不超过 20 字，英文不超过 40 个字符');
+ }
+ return value;
+}
+
 export function validateSiteApps(value,{homeMode,sectionIds}={}){
  if(!Array.isArray(value)||!value.length||value.length>20)throw Error('站点应用配置无效');
  const ids=new Set(),paths=new Set();let home=0;
