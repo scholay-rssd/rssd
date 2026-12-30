@@ -44,6 +44,7 @@ export function textCover(record,section,route){
 export function plainSummary(value){
  return String(value||'').replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/<[^>]*>/g,'').replace(/[#*_`>]/g,'').replace(/\s+/g,' ').trim();
 }
+// The card carries the same ratio as --feed-ar, so a design can size whole cards into even rows.
 // A known ratio sets the picture's own height and a --ar custom property that
 // site designs may use; without one the card keeps the old 16:10 placeholder.
 export function feedCover(cover,route){
@@ -64,7 +65,7 @@ export function feedType(record,index){
 }
 export function feedCard(record,index){
  const section=index.sections.find(s=>s.id===record.section),label=section?.name||'';
- return `<article class="feed-entry" data-section="${esc(record.section||'')}"${record.type==='note'?' data-type="note"':''}>${record.cover?feedCover(record.cover,record.route):index.textCovers?textCover(record,section,record.route):''}${feedType(record,index)}<div class="entry-meta"><span>${esc(label)}</span><time>${esc(record.dateLabel)}</time></div><h2><a href="${esc(record.route)}">${esc(record.title)}</a></h2><p>${esc(record.summary.slice(0,240))}</p></article>`;
+ return `<article class="feed-entry" data-section="${esc(record.section||'')}"${record.type==='note'?' data-type="note"':''}${record.cover?.ratio>0?` style="--feed-ar:${record.cover.ratio}"`:''}>${record.cover?feedCover(record.cover,record.route):index.textCovers?textCover(record,section,record.route):''}${feedType(record,index)}<div class="entry-meta"><span>${esc(label)}</span><time>${esc(record.dateLabel)}</time></div><h2><a href="${esc(record.route)}">${esc(record.title)}</a></h2><p>${esc(record.summary.slice(0,240))}</p></article>`;
 }
 /** How a listing is laid out: covers in columns, rows of text, or a row of covers above rows of text. */
 export const FEED_LAYOUTS=Object.freeze(['waterfall','list','mixed']);

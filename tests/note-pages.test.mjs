@@ -80,7 +80,7 @@ test('notes get a gallery page, articles a linked card page, and the feed says w
  assert.equal(index.mixed,true);
  assert.deepEqual(index.records.find(r=>r.id==='news:maine-coon-signs'),{...index.records.find(r=>r.id==='news:maine-coon-signs'),type:'note',pictures:2});
  const feed=await readFile(join(target,'archive/daily-cat/index.html'),'utf8');
- assert.match(feed,/<article class="feed-entry" data-section="daily-cat" data-type="note">/);
+ assert.match(feed,/<article class="feed-entry" data-section="daily-cat" data-type="note" style="--feed-ar:[\d.]+">/);
  // The mark is a picture; its name and the number of pictures are read out and shown on hover.
  assert.match(feed,/<span class="feed-type" data-type="note" role="img" aria-label="笔记 · 2 图" title="笔记 · 2 图"><svg[^>]*aria-hidden="true"[^>]*>[^]*?<\/svg><\/span>/);
  assert.match(feed,/<span class="feed-type" data-type="article" role="img" aria-label="长文" title="长文"><svg[^>]*>[^]*?<\/svg><\/span>/);
