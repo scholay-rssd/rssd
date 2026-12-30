@@ -37,7 +37,7 @@ export function addLanguageNavigation(html,{site,route,englishHome=false,pairs=n
  return html;
 }
 
-async function htmlFiles(root,prefix=''){
+export async function htmlFiles(root,prefix=''){
  const files=[];
  for(const e of await readdir(join(root,prefix),{withFileTypes:true})){
   if(e.name.startsWith('.'))continue;

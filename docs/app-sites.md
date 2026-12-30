@@ -120,6 +120,8 @@ rssd 还能承载**功能站点**：站点上挂着可以用的应用，应用�
   `agreement`（登录时那个勾的后半句）、`improve`（改进开关的名字）、`english`（账号页的英文），见"引擎的账号页"。
   额度、模型、令牌不写在这里，它们在 Center 里按站点设置：这个文件是公开的。
 - `storage` 开着时 `account` 必须开着。
+- `pages` 和 `footerLinks` 在 `services` 外面，和它平级：站点自己写的其他页面（价格、使用规范之类）和页脚里通向这些页面的链接，
+  见"站点自己的其他页面"。都不设就什么都不变。
 - `apps` 列出挂在本站的网页应用，应用本身不由引擎构建。客户端应用不列在这里。一个应用有两种挂法：
   - **做首页**：`home: true`，另用 `routes` 列出它占用的一级路径名。一个站点最多一个。
     站点的 `homeMode` 必须是 `existing`（首页由外部提供，引擎不生成首页）。
@@ -540,7 +542,30 @@ Center 配好了发信（阿里云邮件推送，`EMAIL_*` 设置），站点账
   - 站名取自 `sites/language/<站点>.json`，和站点的英文页同一个；"Home" 在有英文首页的站点指向 `/en/`。
   - Center 拒绝时说的是中文，英文页按错误代码换成自己的话。Center 新加一种错误，要在 `REFUSALS` 里补一句，没补的显示笼统的一句。
   - 验证码邮件由 Center 寄，只有中文。《隐私说明》只有一页，英文写在同一页里。
-- 站点服务器上的 receiver 要先换成认得 `terms`、`agreement`、`improve` 和 `english` 的版本，再改站点配置；反过来，站点构建会报错。
+- **站点自己的其他页面。** 《隐私说明》和《用户协议》之外，站点还可以有同一种写法的页面，例如价格页、使用规范。站点配置里列出来：
+
+  ```json
+  "pages": [
+    {"path": "/pricing/", "source": "pricing", "label": "价格", "english": "Pricing"},
+    {"path": "/acceptable-use/", "source": "acceptable-use", "label": "使用规范", "english": "Acceptable Use"}
+  ],
+  "footerLinks": true
+  ```
+
+  - 正文写在 `sites/pages/<站点>/<source>.md`，第一行是 `# 标题`，写法和《隐私说明》一样，用的是同一个模板和样式表
+    （`web/engine/notice-page.mjs`、`web/notice/style.css`）。不登录就能看。
+  - 这些页面不需要谁同意：没有"生效日期、版本"那一行的要求，不进登录时的勾，也不改变告诉 Center 的版本号。
+    开不开通行证都可以有。
+  - `path` 是本站的路径，以 `/` 开头和结尾，不能在 `/account/` 下，也不能和别的页面、《隐私说明》、《用户协议》同一个路径；
+    `source` 是文件名（小写字母、数字和连字符）；`label` 是链接上的字，`english` 是英文页上的字，可以不写。最多 10 页。
+  - 列了页面而没有写文件的，或者路径上已经有别的页面的，站点构建会报错。
+  - **页脚链接。** `footerLinks` 为 `true` 时，每个带页脚的页面在页脚里多一组链接：先是 `pages` 里的各页（按所列顺序），
+    再是《用户协议》和《隐私说明》（设了才有）。英文页上是英文。默认是关：没写这一项的站点，每个页面一个字节都不变。
+    链接放在主题自己的页脚链接旁边，用的是主题已有的 `.footer-links` 样式，所以没有新的样式表。
+    这几种页面自己没有页脚，账号页也没有；由别处构建的首页（`manifest.homepage`）和自带页脚模板的帮助站不加。
+  - receiver 的包里带上 `sites/pages`（`scripts/package-receiver.mjs`）。站点服务器要和 `/privacy/` 一样放行这些路径，
+    发布后的线上校验才读得到。
+- 站点服务器上的 receiver 要先换成认得 `terms`、`agreement`、`improve` 和 `english` 的版本、`pages` 和 `footerLinks`，再改站点配置；反过来，站点构建会报错。
 - **站点服务器要先放行这四个文件**，再在站点配置里打开通行证：发布后的线上校验会逐个读取发布清单里的文件，
   读不到就判发布失败。同一个片段里还要有 `/api/account/*` 的转发。`scripts/configure-site-router.py`
   现在不会生成这些，和 AI 的转发一样是手工片段。
